@@ -13,7 +13,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 | `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                                   |
 | `src/components`       | Interface pieces used by more than one feature                                                                              |
 | `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                                               |
-| `cad-reader`           | The Python CAD reader                                                                                                       |
+| `cad`                  | The Python CAD reader                                                                                                       |
 
 ## Building a feature
 
