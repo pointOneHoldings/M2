@@ -15,7 +15,8 @@ export function ResetForm({ token }: { token: string }) {
     const newPassword = String(new FormData(event.currentTarget).get("password"));
     setPending(true);
     const result = await authClient.resetPassword({ newPassword, token }).catch(() => null);
-    if (result && !result.error) return router.push("/sign-in");
+    if (result && !result.error) return router.push("/sign-in?reset=done");
+    if (result?.error?.code === "INVALID_TOKEN") return router.replace("/reset-password");
     setError(result?.error?.message ?? "That didn't work. Please try again.");
     setPending(false);
   }

@@ -1,5 +1,5 @@
 {
-  "id": "ad80cb37-8c56-4919-94d6-b7094c43849e",
+  "id": "f80f72e4-6b4f-4a62-9c1d-a8d087b7b82e",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2291,12 +2291,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "cart_id": {
-          "name": "cart_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "order_status",
@@ -2455,19 +2449,6 @@
             "id"
           ],
           "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "orders_cart_id_carts_id_fk": {
-          "name": "orders_cart_id_carts_id_fk",
-          "tableFrom": "orders",
-          "tableTo": "carts",
-          "columnsFrom": [
-            "cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -2842,8 +2823,7 @@
       "schema": "public",
       "values": [
         "active",
-        "saved",
-        "ordered"
+        "saved"
       ]
     },
     "public.custom_quote_status": {
