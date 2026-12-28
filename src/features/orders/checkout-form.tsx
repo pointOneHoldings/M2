@@ -4,21 +4,30 @@ import { useState, useTransition } from "react";
 import type { Address } from "@/contracts/address";
 import { Button, Card, ErrorText, Field } from "@/components/ui";
 import type { ShippingOption } from "@/features/cart/shipping";
-import { formatCents, plural } from "@/lib/format";
+import { formatCents, formatDate } from "@/lib/format";
 import { checkOut } from "./actions";
+import { addBusinessDays } from "./dates";
 import { US_STATES } from "./us-states";
 
 export type Delivery = { contactEmail: string; address: Partial<Address>; poNumber?: string };
+
+/** Such as `Jan 12, 2027 to Jan 15, 2027`, if the order is placed now. */
+function arrival(productionDays: number, { minDays, maxDays }: ShippingOption) {
+  const day = (days: number) => formatDate(addBusinessDays(new Date(), productionDays + days));
+  return minDays === maxDays ? `by ${day(maxDays)}` : `${day(minDays)} to ${day(maxDays)}`;
+}
 
 const STEPS = ["Address", "Shipping", "Payment"];
 
 export function CheckoutForm({
   subtotalCents,
+  productionDays,
   shipping,
   taxAdded,
   saved,
 }: {
   subtotalCents: number;
+  productionDays: number;
   shipping: ShippingOption[];
   /** Whether the payment page works out sales tax. */
   taxAdded: boolean;
@@ -221,10 +230,7 @@ export function CheckoutForm({
                     {option.carrier} {option.name}
                   </span>
                   <span className="block text-muted">
-                    {option.minDays === option.maxDays
-                      ? plural(option.minDays, "business day")
-                      : `${option.minDays} to ${option.maxDays} business days`}{" "}
-                    after it ships
+                    Arrives {arrival(productionDays, option)}
                     {option.boxes > 1 && `, in ${option.boxes} boxes`}
                   </span>
                 </span>

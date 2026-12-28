@@ -32,7 +32,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           </a>
         </p>
       </header>
-      <div className="grid items-start gap-8 lg:grid-cols-[1fr_20rem]">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
           {job && (
             <Card>

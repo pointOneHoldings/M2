@@ -66,7 +66,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </ol>
       )}
 
-      <div className="grid items-start gap-8 lg:grid-cols-[1fr_20rem]">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
           {shipments.length > 0 && (
             <Card>
@@ -96,6 +96,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           <OrderSummaryCard order={order} />
           {isOwner && status !== "pending_payment" && <ReorderButton orderId={order.id} />}
           <p className="text-sm text-muted">
+            {!stopped && `We email updates and a link to this page to ${order.contactEmail}. `}
             To change or cancel an order, write to{" "}
             <a
               href={`mailto:${siteConfig.supportEmail}?subject=Order%20${order.number}`}
