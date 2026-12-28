@@ -1,21 +1,46 @@
 import { eq, inArray } from "drizzle-orm";
 import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { carts, db, orderEvents, orderItems, orders, parts, quotes, rateCards, user } from "@/db";
+import {
+  carts,
+  db,
+  orderEmails,
+  orderEvents,
+  orderItems,
+  orders,
+  parts,
+  quotes,
+  rateCards,
+  user,
+} from "@/db";
 import { seedCatalog } from "@/db/seed";
 import { addPart } from "@/features/cart/cart";
 import { getCart } from "@/features/cart/queries";
 import { sendEmail, type Email } from "@/server/email";
+import { env } from "@/server/env";
 import { addMeasuredPart, flatAnalysis, steelPlate } from "../../../tests/cart-fixtures";
 import { emptyDatabase } from "../../../tests/empty-database";
-import { getJob, getJobFile, sendJob } from "./jobs";
-import { markDelivered, removeShipment, shipOrder, startProduction } from "./lifecycle";
-import { approve, closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
+import { getJob, getJobFile } from "./jobs";
+import {
+  approveOrder,
+  completePayment,
+  markDelivered,
+  removeShipment,
+  sendJobAgain,
+  shipOrder,
+  startProduction,
+} from "./lifecycle";
+import { deliverEmails } from "./outbox";
+import { closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
 import { checkoutSchema, placeOrder } from "./place-order";
 import { countWaitingOrders, getOrder, listOrders } from "./queries";
-import { checkoutSessionParams, stripe } from "./stripe";
+import { checkoutSessionParams, paymentIn, stripe } from "./stripe";
 
 vi.mock("@/server/email", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/server/env", async (original) => {
+  const { env } = await original<typeof import("@/server/env")>();
+  return { env: vi.fn(env) };
+});
 vi.mock("@/server/session", () => ({ requireAdmin: vi.fn() }));
 vi.mock("./stripe", async (original) => ({ ...(await original()), stripe: vi.fn(() => null) }));
 
@@ -42,7 +67,9 @@ beforeEach(async () => {
     .update(orders)
     .set({ status: "cancelled" })
     .where(eq(orders.status, "pending_payment"));
-  mail.mockReset();
+  await db().delete(orderEmails);
+  mail.mockReset().mockResolvedValue();
+  vi.mocked(env).mockReset();
   vi.mocked(stripe).mockReset().mockReturnValue(null);
 });
 afterAll(emptyDatabase);
@@ -79,6 +106,12 @@ async function newOrder() {
   if (!("order" in placed)) throw new Error(placed.message);
   return { order: placed.order, part };
 }
+
+/** Makes the emails that failed due again, as a minute would. */
+const aMinuteLater = () =>
+  db()
+    .update(orderEmails)
+    .set({ triedAt: new Date(0) });
 
 let eventCount = 0;
 const event = (type: string, object: object) =>
@@ -121,7 +154,6 @@ test("the customer and the shop are each told once, however often Stripe calls",
   expect(toCustomer()[0].text).toContain(`/orders/${order.id}?token=${order.accessToken}`);
   expect(toShop()).toHaveLength(1);
   expect(toShop()[0].text).not.toMatch(/\$|buyer@example\.com/);
-  expect(await sendJob(order.id)).toBe("wrong_status");
 });
 
 test("nothing is ordered at a price the customer didn't see", async () => {
@@ -158,8 +190,9 @@ test("a large order waits for an admin, who can approve it", async () => {
   expect(toShop()).toHaveLength(0);
   expect(toAdmin().map((email) => email.subject)).toEqual([`Order ${order.number} needs checking`]);
 
-  expect(await approve(order.id, ownerId)).toBe(true);
-  expect(await approve(order.id, ownerId)).toBe(false);
+  expect(await approveOrder(order.id, ownerId)).toBe(true);
+  await deliverEmails();
+  expect(await approveOrder(order.id, ownerId)).toBe(false);
   expect((await reload(order.id)).status).toBe("in_production");
   expect(toShop()).toHaveLength(1);
   expect(toCustomer()).toHaveLength(2);
@@ -192,21 +225,36 @@ test("sessions that aren't ours or aren't paid change nothing", async () => {
   expect((await reload(order.id)).status).toBe("pending_payment");
 });
 
-test("a failed job email leaves the order ready to send again", async () => {
+test("a failed email goes out later, once, and holds nothing else up", async () => {
   const { order } = await newOrder();
   mail.mockImplementation(async ({ to }: Email) => {
     if (to.includes("shop@")) throw new Error("mail is down");
   });
-  await expect(pay(order)).rejects.toThrow(); // So Stripe tries again.
-  expect((await reload(order.id)).status).toBe("paid");
-  expect(
-    toAdmin()
-      .map((email) => email.text)
-      .join(),
-  ).toContain(`/admin/orders/${order.id}`);
-  mail.mockReset();
-  expect(await sendJob(order.id)).toBe("sent");
+  await pay(order);
   expect((await reload(order.id)).status).toBe("in_production");
+  expect(toCustomer()).toHaveLength(1);
+  expect((await countWaitingOrders()).unsent).toEqual([order.id]);
+
+  mail.mockReset().mockResolvedValue();
+  await pay(order); // Too soon to try again.
+  expect(mail).not.toHaveBeenCalled();
+  await aMinuteLater();
+  await Promise.all([deliverEmails(), deliverEmails(), deliverEmails()]);
+  expect(toShop()).toHaveLength(1);
+  expect(toCustomer()).toHaveLength(0);
+  expect((await countWaitingOrders()).unsent).toEqual([]);
+});
+
+test("without an address for the shop, an admin is asked to pass the job on", async () => {
+  vi.mocked(env).mockReturnValue({ ...env(), SHOP_EMAIL: undefined });
+  const { order } = await newOrder();
+  await pay(order);
+  expect((await reload(order.id)).status).toBe("paid");
+  expect(toAdmin()).toHaveLength(1);
+  expect(await sendJobAgain(order.id, ownerId)).toBe("no_address");
+  await startProduction(order.id, ownerId);
+  await refundOrder(order.id, ownerId);
+  expect((await notesOf(order.id)).map(({ message }) => message).join()).toContain("call them");
 });
 
 test("the job sheet has the files and address but no prices, and closes on a refund", async () => {
@@ -222,6 +270,7 @@ test("the job sheet has the files and address but no prices, and closes on a ref
   expect(await refundOrder(order.id, ownerId)).toBe(true);
   expect(await refundOrder(order.id, ownerId)).toBe(false);
   expect(await getJob(token)).toBeNull();
+  await deliverEmails();
   expect(toShop().at(-1)?.subject).toContain("STOP");
   expect(toCustomer().at(-1)?.subject).toContain("refunded");
 });
@@ -251,25 +300,6 @@ test("a refund made in Stripe is recorded, and a partial one leaves the order go
   await refund(true, "someone else's");
 });
 
-test("Stripe's next try finishes what a crash cut short", async () => {
-  const { order } = await newOrder();
-  mail.mockRejectedValue(new Error("mail is down"));
-  await expect(pay(order)).rejects.toThrow("mail is down");
-  await expect(pay(order)).rejects.toThrow("mail is down");
-  expect((await reload(order.id)).status).toBe("paid");
-  const notes = await notesOf(order.id);
-  expect(
-    notes.filter(({ message }) => message.includes("confirmation couldn't be emailed")),
-  ).toHaveLength(1);
-  mail.mockReset();
-  await pay(order);
-  await pay(order);
-  expect((await reload(order.id)).status).toBe("in_production");
-  expect(toCustomer()).toHaveLength(1);
-  expect(toShop()).toHaveLength(1);
-  expect((await notesOf(order.id)).map(({ message }) => message).join()).not.toContain("couldn't");
-});
-
 test("two tabs can't both open a payment page", async () => {
   await fillCart();
   const input = await checkoutInput();
@@ -289,15 +319,12 @@ test("many customers can check out at the same moment", async () => {
   expect(toCustomer()).toHaveLength(30);
 }, 20_000);
 
-test("a refund tells everyone, even when the first email fails", async () => {
+test("a refund stops the shop, and a refused one tells us, each once", async () => {
   const { order } = await newOrder();
   await pay(order);
-  mail.mockReset();
-  mail.mockRejectedValue(new Error("mail is down"));
+  mail.mockReset().mockResolvedValue();
   expect(await refundOrder(order.id, ownerId)).toBe(true);
-  mail.mockReset();
   const refunded = event("charge.refunded", { metadata: { order_id: order.id }, refunded: true });
-  await handleStripeEvent(refunded);
   await handleStripeEvent(refunded);
   expect(toShop().map((email) => email.subject)).toEqual([`STOP job ${order.number}: cancelled`]);
   expect(toCustomer()).toHaveLength(1);
@@ -311,30 +338,24 @@ test("a refund tells everyone, even when the first email fails", async () => {
   ]);
 });
 
-test("someone is told about a held order even when the customer's email fails", async () => {
-  await db().update(rateCards).set({ reviewOrderCents: 1 });
+test("a job email that failed isn't tried again after the stop", async () => {
   const { order } = await newOrder();
-  mail.mockImplementation(async ({ to }: Email) => {
-    if (to.includes("buyer@")) throw new Error("no such address");
-  });
-  await expect(pay(order)).rejects.toThrow("no such address");
-  await db().update(rateCards).set({ reviewOrderCents: null });
-  expect(toAdmin()).toHaveLength(1);
+  mail.mockRejectedValue(new Error("mail is down"));
+  await pay(order);
+  mail.mockReset().mockResolvedValue();
+  await refundOrder(order.id, ownerId);
+  await aMinuteLater();
+  await deliverEmails();
+  expect(toShop().map((email) => email.subject)).toEqual([`STOP job ${order.number}: cancelled`]);
 });
 
-test("refunding a job the shop may have reminds us to call, and keeps what went wrong", async () => {
-  for (const byHand of [true, false]) {
-    const { order } = await newOrder();
-    mail.mockRejectedValue(new Error("mail is down"));
-    await expect(pay(order)).rejects.toThrow();
-    mail.mockReset();
-    if (byHand) await startProduction(order.id, ownerId);
-    await refundOrder(order.id, ownerId);
-    await pay(order); // Too late to confirm, so the note about it stays.
-    const notes = (await notesOf(order.id)).map(({ message }) => message).join();
-    expect(notes).toContain("call them to stop");
-    expect(notes).toContain("confirmation couldn't be emailed");
-  }
+test("a refund takes back a job the shop never got", async () => {
+  const { order } = await newOrder();
+  await db().transaction((tx) => completePayment(tx, paymentIn(paidSession(order) as never)!));
+  await refundOrder(order.id, ownerId); // Before anything was sent.
+  await deliverEmails();
+  expect(toShop()).toHaveLength(0);
+  expect(toCustomer()).toHaveLength(2);
 });
 
 test("a price we changed while the customer was paying is held", async () => {
@@ -356,46 +377,17 @@ test("a price we changed while the customer was paying is held", async () => {
   expect((await reload(order.id)).status).toBe("in_review");
 });
 
-test("a paid customer reaches their order even when no email can be sent", async () => {
-  const { order } = await newOrder();
-  await db()
-    .update(orders)
-    .set({ stripeCheckoutSessionId: "cs_paid" })
-    .where(eq(orders.id, order.id));
-  vi.mocked(stripe).mockReturnValue({
-    checkout: { sessions: { retrieve: async () => paidSession(order) } },
-  } as unknown as Stripe);
-  mail.mockRejectedValue(new Error("mail is down"));
-  expect(await closeUnpaidOrders(ownerId)).toBe(order.id);
-  expect((await reload(order.id)).status).toBe("paid");
-});
-
-test("one admin's bad address doesn't send the others copies", async () => {
-  await db().update(rateCards).set({ reviewOrderCents: 1 });
-  await db()
-    .insert(user)
-    .values({ id: "gone", name: "Gone", email: "gone@example.com", role: "admin" });
-  const { order } = await newOrder();
-  mail.mockImplementation(async ({ to }: Email) => {
-    if (to.includes("gone@")) throw new Error("no such address");
-  });
-  await expect(pay(order)).rejects.toThrow("no such address");
-  await expect(pay(order)).rejects.toThrow("no such address");
-  await db().update(rateCards).set({ reviewOrderCents: null });
-  await db().delete(user).where(eq(user.id, "gone"));
-  expect(toAdmin()).toHaveLength(1);
-});
-
 test("admins see what's waiting and what's late", async () => {
   await db().update(orders).set({ status: "delivered" });
   const { order } = await newOrder();
   await pay(order);
-  expect(await countWaitingOrders()).toEqual({ toReview: 0, toSend: 0, late: 0 });
+  const nothing = { toReview: 0, toSend: 0, late: 0, unsent: [] };
+  expect(await countWaitingOrders()).toEqual(nothing);
   await db()
     .update(orders)
     .set({ estimatedShipDate: new Date(Date.now() - 48 * 60 * 60 * 1000) })
     .where(eq(orders.id, order.id));
-  expect(await countWaitingOrders()).toEqual({ toReview: 0, toSend: 0, late: 1 });
+  expect(await countWaitingOrders()).toEqual({ ...nothing, late: 1 });
 });
 
 test("order lists come in pages", async () => {

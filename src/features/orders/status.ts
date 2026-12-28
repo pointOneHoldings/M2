@@ -17,12 +17,14 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
 export const shippingName = ({ carrier, name }: Pick<ShippingChoice, "carrier" | "name">) =>
   `${carrier} ${name}`;
 
-/** The customer's progress bar. */
-export const STAGES = ["paid", "in_production", "shipped", "delivered"] as const;
+/** The customer's progress bar. The carrier's page takes over after shipping. */
+export const STAGES = ["paid", "in_production", "shipped"] as const;
 
 /** How far along the bar an order is. */
 export const stageOf = (status: OrderStatus) =>
-  Math.max(0, (STAGES as readonly OrderStatus[]).indexOf(status));
+  status === "delivered"
+    ? STAGES.length - 1
+    : Math.max(0, (STAGES as readonly OrderStatus[]).indexOf(status));
 
 const TRACKING_PAGES: Record<string, string> = {
   UPS: "https://www.ups.com/track?tracknum=",

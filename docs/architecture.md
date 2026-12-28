@@ -82,10 +82,12 @@ Once an order is paid, remove its quotes from its owner's active cart, matching 
 
 An order copies the part's name, configuration and measurements into `order_items`. `order_events` is its history, and rows marked `visible_to_customer` make up the customer's status page. `orders.access_token` lets a guest open that page from an email, so treat it as a password.
 
-The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money and what follows it, `stripe.ts` the calls to Stripe, and `jobs.ts` the hand-off to the shop.
+The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money, `stripe.ts` the calls to Stripe, `jobs.ts` the hand-off to the shop, and `outbox.ts` the sending of emails.
 
-Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`, and the shop enters the tracking number there. File downloads on the sheet pass through the app, so that the shop gets each file under its own name. If either email fails, the admin's order page says so. We get an email ourselves when a paid order needs a person.
+Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. The shop enters the tracking number there. File downloads on the sheet pass through the app, so that the shop gets each file under its own name.
 
-Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later. `order_notices` remembers which emails went out, and one that fails is tried again the same way.
+A status change saves its emails to `order_emails` in the same transaction, and `deliverEmails()` sends them afterwards. A failed one is tried again for a day, by any later order change or by a scheduler calling `/api/cron/order-emails`. The admin pages show what wasn't sent.
+
+Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later.
 
 A customer has at most one unpaid order. Checking out again closes the last one, and a payment for a closed one is held for review.

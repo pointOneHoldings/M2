@@ -5,7 +5,7 @@
  *
  * Large orders stop at in_review between payment and production. An unpaid order can be
  * cancelled, and a paid one refunded. Each step locks the order and checks where it is, so doing
- * something twice changes nothing.
+ * something twice changes nothing. The emails each step causes are saved with it.
  */
 import "server-only";
 import { and, eq, inArray, max, not } from "drizzle-orm";
@@ -16,7 +16,6 @@ import {
   orderEvents,
   orderItems,
   orders,
-  productionJobs,
   quotes,
   shipments,
   type Queryable,
@@ -25,13 +24,15 @@ import { isOffered } from "@/features/cart";
 import { getActiveRateCard } from "@/features/pricing";
 import { formatCents } from "@/lib/format";
 import { addBusinessDays } from "./dates";
+import { emailAdmins, emailCustomer } from "./emails";
+import { queueJob, stopJob } from "./jobs";
 import type { OrderStatus } from "./status";
 import type { Payment } from "./stripe";
 
 type Order = typeof orders.$inferSelect;
 
 /** Everything after the money arrived. */
-export const PAID: OrderStatus[] = [
+const PAID: OrderStatus[] = [
   "in_review",
   "paid",
   "in_production",
@@ -53,14 +54,16 @@ export async function moveOrder(
   status: OrderStatus,
   message: string,
   { actorId, ...changes }: Partial<Order> & { actorId?: string } = {},
-) {
-  await tx
+): Promise<Order> {
+  const [order] = await tx
     .update(orders)
     .set({ ...changes, status })
-    .where(eq(orders.id, orderId));
+    .where(eq(orders.id, orderId))
+    .returning();
   await tx
     .insert(orderEvents)
     .values({ orderId, status, message, visibleToCustomer: true, actorId });
+  return order;
 }
 
 /** For us only. */
@@ -75,6 +78,21 @@ async function shipDate(tx: Queryable, orderId: string) {
     .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
     .where(eq(orderItems.orderId, orderId));
   return addBusinessDays(new Date(), days ?? 0);
+}
+
+/** Without an address for the shop, the order waits for an admin to pass the job sheet on. */
+async function handToShop(tx: Queryable, order: Order, actorId?: string) {
+  if (await queueJob(tx, order))
+    await moveOrder(tx, order.id, "in_production", "We sent your order to production.", {
+      actorId,
+    });
+  else
+    await emailAdmins(
+      tx,
+      order,
+      `Order ${order.number} has to go to the shop`,
+      "It's paid for. Pass its job sheet on, then mark it as in production:",
+    );
 }
 
 /** Changes nothing if the payment was already recorded. */
@@ -99,7 +117,7 @@ export async function completePayment(tx: Queryable, payment: Payment) {
     notes.push(`Parts come to ${formatCents(limit)} or more.`);
 
   const held = notes.length > 0;
-  await moveOrder(
+  const placed = await moveOrder(
     tx,
     orderId,
     held ? "in_review" : "paid",
@@ -115,7 +133,9 @@ export async function completePayment(tx: Queryable, payment: Payment) {
     },
   );
   for (const note of notes) await addNote(tx, orderId, `Held for review: ${note}`);
-  await tx.insert(productionJobs).values({ orderId });
+  await emailCustomer(tx, placed, "placed");
+  if (held) await emailAdmins(tx, placed, `Order ${order.number} needs checking`, notes.join("\n"));
+  else await handToShop(tx, placed);
 
   // Take out only what was bought: the customer may have added more while paying.
   await tx.delete(cartItems).where(
@@ -151,10 +171,15 @@ export async function cancelUnpaid(tx: Queryable, orderId: string) {
 export const approveOrder = (orderId: string, actorId: string) =>
   db().transaction(async (tx) => {
     if (!(await lockOrder(tx, orderId, ["in_review"]))) return false;
-    await moveOrder(tx, orderId, "paid", "We checked your order and it's ready for production.", {
-      actorId,
-      estimatedShipDate: await shipDate(tx, orderId),
-    });
+    const approved = await moveOrder(
+      tx,
+      orderId,
+      "paid",
+      "We checked your order and it's ready for production.",
+      { actorId, estimatedShipDate: await shipDate(tx, orderId) },
+    );
+    await emailCustomer(tx, approved, "approved");
+    await handToShop(tx, approved, actorId);
     return true;
   });
 
@@ -163,6 +188,19 @@ export const startProduction = (orderId: string, actorId: string) =>
     if (!(await lockOrder(tx, orderId, ["paid"]))) return false;
     await moveOrder(tx, orderId, "in_production", "Your parts are in production.", { actorId });
     return true;
+  });
+
+/** Emails the job once more. Null when it worked. */
+export const sendJobAgain = (orderId: string, actorId: string) =>
+  db().transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId, ["paid", "in_production"]);
+    if (!order) return "moved_on";
+    if (!(await queueJob(tx, order))) return "no_address";
+    if (order.status === "paid")
+      await moveOrder(tx, orderId, "in_production", "We sent your order to production.", {
+        actorId,
+      });
+    return null;
   });
 
 /** Stops a leaked job link from sending the customer email after email. */
@@ -181,13 +219,14 @@ export const shipOrder = (
     if (boxes.length >= MAX_SHIPMENTS) return false;
     if (boxes.some((box) => box.trackingNumber === trackingNumber)) return false;
     await tx.insert(shipments).values({ orderId, carrier, trackingNumber, shippedAt: new Date() });
-    await moveOrder(
+    const shipped = await moveOrder(
       tx,
       orderId,
       "shipped",
       `Shipped with ${carrier}, tracking number ${trackingNumber}.`,
       { actorId },
     );
+    await emailCustomer(tx, shipped, "shipped");
     return true;
   });
 
@@ -227,20 +266,37 @@ export async function markRefunded(tx: Queryable, orderId: string, actorId?: str
   const order = await lockOrder(tx, orderId, PAID);
   if (!order || order.status === "refunded") return;
   const arrived = order.status === "shipped" || order.status === "delivered";
-  await moveOrder(
+  const toDo = await stopJob(tx, order);
+  if (toDo) await addNote(tx, orderId, toDo);
+  const refunded = await moveOrder(
     tx,
     orderId,
     "refunded",
     arrived ? "We refunded your order in full." : "Your order was cancelled and refunded in full.",
     { actorId },
   );
+  await emailCustomer(tx, refunded, "refunded");
 }
 
 /** Such as for one bad part. The order carries on. `refundedCents` is everything so far. */
 export async function addPartialRefund(tx: Queryable, orderId: string, refundedCents: number) {
+  const order = await lockOrder(tx, orderId, PAID);
+  if (!order || order.refundedCents >= refundedCents) return;
+  await tx.update(orders).set({ refundedCents }).where(eq(orders.id, orderId));
   const message = `We've refunded ${formatCents(refundedCents)} of your payment.`;
-  await tx.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).for("update");
-  const same = and(eq(orderEvents.orderId, orderId), eq(orderEvents.message, message));
-  if ((await tx.select().from(orderEvents).where(same)).length > 0) return;
   await tx.insert(orderEvents).values({ orderId, message, visibleToCustomer: true });
+}
+
+/** A bank can turn a refund down days after Stripe accepted it. */
+export async function reportFailedRefund(
+  tx: Queryable,
+  orderId: string,
+  { refundId, cents }: { refundId: string; cents: number },
+) {
+  const order = await lockOrder(tx, orderId, PAID);
+  if (!order || order.failedRefundId === refundId) return;
+  await tx.update(orders).set({ failedRefundId: refundId }).where(eq(orders.id, orderId));
+  const problem = `The bank turned down a refund of ${formatCents(cents)}. The customer needs it another way.`;
+  await addNote(tx, orderId, problem);
+  await emailAdmins(tx, order, `A refund for order ${order.number} failed`, problem);
 }

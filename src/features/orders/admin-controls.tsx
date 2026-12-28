@@ -52,7 +52,7 @@ export function AdminControls({
         button("Approve for production", () => approveOrder(orderId), "primary")}
       {status === "paid" &&
         hasJobAddress &&
-        button("Send to the shop", () => sendToShop(orderId, false), "primary")}
+        button("Send to the shop", () => sendToShop(orderId), "primary")}
       {status === "paid" &&
         button(
           "Mark as in production",
@@ -71,7 +71,7 @@ export function AdminControls({
         hasJobAddress &&
         button(
           jobSent ? "Send the job again" : "Send to the shop",
-          () => sendToShop(orderId, true),
+          () => sendToShop(orderId),
           "secondary",
         )}
       {canRefund &&

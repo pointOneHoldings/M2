@@ -3,9 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/server/session";
-import { sendJob } from "./jobs";
-import { markDelivered, removeShipment, startProduction } from "./lifecycle";
-import { approve, refundOrder } from "./payments";
+import {
+  approveOrder as approve,
+  markDelivered,
+  removeShipment,
+  sendJobAgain,
+  startProduction,
+} from "./lifecycle";
+import { deliverEmails, retryEmails } from "./outbox";
+import { refundOrder } from "./payments";
 import type { ActionResult } from "./action-result";
 import { recordShipment, type ShipmentInput } from "./shipping";
 
@@ -18,6 +24,7 @@ async function run(
   const admin = await requireAdmin();
   const id = z.uuid().parse(orderId);
   const result = await work(id, admin.id);
+  await deliverEmails();
   revalidatePath("/admin/orders", "layout");
   return result;
 }
@@ -25,19 +32,17 @@ async function run(
 export const approveOrder = async (orderId: string) =>
   run(orderId, async (id, adminId) => ((await approve(id, adminId)) ? null : CHANGED));
 
-export const sendToShop = async (orderId: string, again: boolean) =>
-  run(orderId, async (id, actorId) => {
-    const result = await sendJob(id, { again: again === true, actorId });
-    switch (result) {
-      case "sent":
-        return null;
-      case "failed":
-        return "The email couldn't be sent. Try again, or pass the job sheet on yourself.";
-      case "no_address":
-        return "SHOP_EMAIL isn't set, so pass the job sheet on yourself.";
-      case "wrong_status":
-        return CHANGED;
-    }
+export const sendToShop = async (orderId: string) =>
+  run(orderId, async (id, adminId) => {
+    const problem = await sendJobAgain(id, adminId);
+    if (problem === "no_address") return "SHOP_EMAIL isn't set, so pass the job sheet on yourself.";
+    return problem && CHANGED;
+  });
+
+export const sendEmailsAgain = async (orderId: string) =>
+  run(orderId, async (id) => {
+    await retryEmails(id);
+    return null;
   });
 
 export const markInProduction = async (orderId: string) =>

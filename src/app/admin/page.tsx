@@ -32,7 +32,7 @@ export default async function AdminPage() {
       <div className="grid gap-6 sm:grid-cols-2">
         <Card>
           <h2 className="text-lg font-semibold">Orders</h2>
-          {orders.toReview + orders.toSend + orders.late === 0 && (
+          {orders.toReview + orders.toSend + orders.late + orders.unsent.length === 0 && (
             <p className="mt-2 text-muted">Nothing is waiting for you.</p>
           )}
           <ul className="mt-2 space-y-1">
@@ -58,6 +58,14 @@ export default async function AdminPage() {
                   {orders.late} late
                 </Link>{" "}
                 to ship, so ask the shop
+              </li>
+            )}
+            {orders.unsent.length > 0 && (
+              <li>
+                <Link href={`/admin/orders/${orders.unsent[0]}`} className="text-accent underline">
+                  {orders.unsent.length} with an email
+                </Link>{" "}
+                that wasn’t sent
               </li>
             )}
           </ul>

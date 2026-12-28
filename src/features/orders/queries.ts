@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, isNotNull, lt, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Address } from "@/contracts/address";
-import { db, files, orderEvents, orderItems, orders, parts, productionJobs, shipments } from "@/db";
+import { db, files, orderEmails, orderEvents, orderItems, orders, parts, shipments } from "@/db";
 import { storage } from "@/server/storage";
 import { requireAdmin, type CurrentUser } from "@/server/session";
 import type { OrderStatus } from "./status";
@@ -133,16 +133,35 @@ export async function countWaitingOrders() {
     .select({ orders: count() })
     .from(orders)
     .where(and(eq(orders.status, "in_production"), lt(orders.estimatedShipDate, yesterday)));
-  return { toReview: waiting("in_review"), toSend: waiting("paid"), late: late.orders };
+  const unsent = await db()
+    .selectDistinct({ orderId: orderEmails.orderId })
+    .from(orderEmails)
+    .where(and(isNull(orderEmails.sentAt), isNotNull(orderEmails.error)));
+  return {
+    toReview: waiting("in_review"),
+    toSend: waiting("paid"),
+    late: late.orders,
+    /** Orders with an email that failed. */
+    unsent: unsent.map(({ orderId }) => orderId),
+  };
 }
 
 export async function getOrderForAdmin(orderId: string) {
   await requireAdmin();
   if (!z.uuid().safeParse(orderId).success) return null;
-  const [row] = await db()
-    .select()
-    .from(orders)
-    .leftJoin(productionJobs, eq(productionJobs.orderId, orders.id))
-    .where(eq(orders.id, orderId));
-  return row ? { ...(await withDetails(row.orders)), job: row.production_jobs } : null;
+  const [order] = await db().select().from(orders).where(eq(orders.id, orderId));
+  if (!order) return null;
+  const emails = await db()
+    .select({
+      id: orderEmails.id,
+      kind: orderEmails.kind,
+      to: orderEmails.to,
+      subject: orderEmails.subject,
+      sentAt: orderEmails.sentAt,
+      error: orderEmails.error,
+    })
+    .from(orderEmails)
+    .where(eq(orderEmails.orderId, orderId))
+    .orderBy(desc(orderEmails.createdAt));
+  return { ...(await withDetails(order)), emails };
 }

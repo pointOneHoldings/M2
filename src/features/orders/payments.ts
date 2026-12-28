@@ -1,4 +1,4 @@
-/** Taking and returning money, and what happens after each. */
+/** Taking and returning money. */
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import type Stripe from "stripe";
@@ -6,22 +6,14 @@ import { z } from "zod";
 import { db, orders } from "@/db";
 import { env } from "@/server/env";
 import {
-  askForHelp,
-  confirmOrder,
-  confirmRefund,
-  emailCustomer,
-  reportFailedRefund,
-} from "./emails";
-import { cancelJob, sendJob } from "./jobs";
-import {
   addPartialRefund,
-  approveOrder,
   cancelUnpaid,
   completePayment,
   lockOrder,
   markRefunded,
+  reportFailedRefund,
 } from "./lifecycle";
-import { tryAll } from "./notices";
+import { deliverEmails } from "./outbox";
 import { itemsOf, type PlacedOrder } from "./place-order";
 import {
   createCheckoutSession,
@@ -49,26 +41,9 @@ export async function startPayment(order: PlacedOrder): Promise<string> {
   return session.url;
 }
 
-/** Tells the customer, the shop and, when it's stuck, the admins. Throws if any wasn't told. */
-const announce = (orderId: string) =>
-  tryAll(orderId, [
-    ["The order confirmation couldn't be emailed to the customer.", () => confirmOrder(orderId)],
-    [
-      "The job couldn't be emailed to the shop.",
-      async () => {
-        // Does nothing for an order that's held for review.
-        const result = await sendJob(orderId);
-        if (result === "failed") throw new Error("The job wasn't sent");
-        return result === "sent";
-      },
-    ],
-    ["The admins couldn't be emailed about this order.", () => askForHelp(orderId)],
-  ]);
-
-/** For the customer's own request: they've paid, so a lost email isn't their problem. */
 export async function recordPayment(payment: Payment) {
   await db().transaction((tx) => completePayment(tx, payment));
-  await announce(payment.orderId).catch(() => {}); // Noted on the order, and Stripe's call retries.
+  await deliverEmails();
 }
 
 /**
@@ -136,9 +111,8 @@ export async function handleStripeEvent(event: Stripe.Event) {
   switch (event.type) {
     case "checkout.session.completed": {
       const payment = paymentIn(event.data.object);
-      if (!payment) return;
-      await db().transaction((tx) => completePayment(tx, payment));
-      return announce(payment.orderId);
+      if (payment) await recordPayment(payment);
+      return;
     }
     case "checkout.session.expired": {
       const orderId = orderIdOf(event.data.object);
@@ -148,13 +122,15 @@ export async function handleStripeEvent(event: Stripe.Event) {
     case "charge.refunded":
       return recordRefund(event.data.object);
     case "refund.failed": {
-      const { id, amount, payment_intent: intent } = event.data.object;
+      const { id: refundId, amount: cents, payment_intent: intent } = event.data.object;
       if (typeof intent !== "string") return;
       const [order] = await db()
         .select({ id: orders.id })
         .from(orders)
         .where(eq(orders.stripePaymentIntentId, intent));
-      if (order) await reportFailedRefund(order.id, id, amount);
+      if (!order) return;
+      await db().transaction((tx) => reportFailedRefund(tx, order.id, { refundId, cents }));
+      await deliverEmails();
     }
   }
 }
@@ -171,14 +147,8 @@ async function recordRefund(charge: Stripe.Charge) {
   if (!charge.refunded)
     return db().transaction((tx) => addPartialRefund(tx, orderId, charge.amount_refunded));
   await db().transaction((tx) => markRefunded(tx, orderId));
-  await afterRefund(orderId);
+  await deliverEmails();
 }
-
-const afterRefund = (orderId: string) =>
-  tryAll(orderId, [
-    ["The shop couldn't be emailed to stop. Please call them.", () => cancelJob(orderId)],
-    ["The refund email to the customer couldn't be sent.", () => confirmRefund(orderId)],
-  ]);
 
 /** Cancels a paid order that hasn't shipped and returns all the money. */
 export async function refundOrder(orderId: string, actorId: string): Promise<boolean> {
@@ -197,15 +167,5 @@ export async function refundOrder(orderId: string, actorId: string): Promise<boo
     }
   }
   await db().transaction((tx) => markRefunded(tx, orderId, actorId));
-  // The money is on its way, so a lost email is only a note. Stripe's own event tries it again.
-  await afterRefund(orderId).catch(() => {});
-  return true;
-}
-
-/** Releases an order that was held for review. */
-export async function approve(orderId: string, actorId: string): Promise<boolean> {
-  if (!(await approveOrder(orderId, actorId))) return false;
-  await emailCustomer(orderId, "approved");
-  await sendJob(orderId, { actorId });
   return true;
 }
