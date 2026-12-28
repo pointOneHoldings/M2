@@ -41,8 +41,12 @@
                   "type": "string",
                   "enum": [
                     "in",
-                    "mm"
-                  ]
+                    "ft",
+                    "mm",
+                    "cm",
+                    "m"
+                  ],
+                  "description": "The units the file was read in. Customers can only correct them to in or mm."
                 },
                 "source": {
                   "type": "string",

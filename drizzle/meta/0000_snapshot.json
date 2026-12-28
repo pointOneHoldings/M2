@@ -1,5 +1,5 @@
 {
-  "id": "e433bc29-e519-49e0-a56a-f61d174ed60d",
+  "id": "c5c6b50e-f92c-4b48-870d-018166f1a727",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2609,6 +2609,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "shipping_cents": {
+          "name": "shipping_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "unit_weight_lb": {
           "name": "unit_weight_lb",
           "type": "numeric(10, 4)",
@@ -2687,6 +2693,10 @@
         "quotes_quantity_positive": {
           "name": "quotes_quantity_positive",
           "value": "\"quotes\".\"quantity\" > 0"
+        },
+        "quotes_shipping": {
+          "name": "quotes_shipping",
+          "value": "\"quotes\".\"shipping_cents\" is null or (\"quotes\".\"source\" = 'custom' and \"quotes\".\"shipping_cents\" >= 0)"
         },
         "quotes_weight_positive": {
           "name": "quotes_weight_positive",

@@ -1,6 +1,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { cartItems, carts, customQuoteRequests, db, files, orders, parts } from "@/db";
 
+/** Tables whose rows simply change owner. Carts are merged below. */
+export const guestTables = [files, parts, orders, customQuoteRequests];
+
 /**
  * Gives a guest's work to the account they just signed in to. Better Auth deletes the guest
  * afterwards, which the database refuses while anything still belongs to them: a new table
@@ -9,7 +12,7 @@ import { cartItems, carts, customQuoteRequests, db, files, orders, parts } from 
 export async function moveGuestData({ guestId, userId }: { guestId: string; userId: string }) {
   if (guestId === userId) return;
   await db().transaction(async (tx) => {
-    for (const table of [files, parts, orders, customQuoteRequests]) {
+    for (const table of guestTables) {
       await tx.update(table).set({ ownerId: userId }).where(eq(table.ownerId, guestId));
     }
 

@@ -60,12 +60,14 @@ export const quotes = pgTable(
     /** Null only for a custom quote, which a person priced. */
     rateCardId: uuid("rate_card_id").references(() => rateCards.id),
     configuration: json<QuotedConfiguration>("configuration").notNull(),
-    /** The measurements that were priced. Correcting a part's units changes the part, not this. */
+    /** The measurements that were priced. */
     analysis: json<PartAnalysis>("analysis").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
     totalCents: bigCents("total_cents").notNull(),
     productionDays: integer("production_days").notNull(),
+    /** Shipping agreed in a custom quote, such as freight. Null means use the shipping rates. */
+    shippingCents: cents("shipping_cents"),
     unitWeightLb: numeric("unit_weight_lb", { precision: 10, scale: 4, mode: "number" }).notNull(),
     unitSizeIn: json<PartShipping["unitSizeIn"]>("unit_size_in").notNull(),
     expiresAt: time("expires_at").notNull(),
@@ -74,6 +76,10 @@ export const quotes = pgTable(
   (t) => [
     index("quotes_part_idx").on(t.partId),
     check("quotes_quantity_positive", sql`${t.quantity} > 0`),
+    check(
+      "quotes_shipping",
+      sql`${t.shippingCents} is null or (${t.source} = 'custom' and ${t.shippingCents} >= 0)`,
+    ),
     check("quotes_weight_positive", sql`${t.unitWeightLb} > 0`),
     check("quotes_price_positive", sql`${t.unitPriceCents} > 0`),
     check("quotes_total", sql`${t.totalCents} = ${t.unitPriceCents}::bigint * ${t.quantity}`),

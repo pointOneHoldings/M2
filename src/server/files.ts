@@ -1,6 +1,6 @@
 /** Customer files: a database row that says who owns it, and the stored bytes behind it. */
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, type SQL } from "drizzle-orm";
 import type { CadFormat } from "@/contracts/cad";
 import { db, files, type Queryable } from "@/db";
 import { storage } from "./storage";
@@ -39,17 +39,26 @@ export async function startUpload(
   return { file, upload };
 }
 
-/** Marks a file as uploaded after checking that it is really there. Null if it isn't. */
-export async function confirmUpload(input: { fileId: string; ownerId: string }) {
-  const mine = and(eq(files.id, input.fileId), eq(files.ownerId, input.ownerId));
-  const [file] = await db().select().from(files).where(mine);
+/** Marks a customer's file as uploaded after checking that it is really there. Null if it isn't. */
+export const confirmUpload = (input: { fileId: string; ownerId: string }) =>
+  confirm(and(eq(files.id, input.fileId), eq(files.ownerId, input.ownerId))!);
+
+/**
+ * The same for a preview, without checking the owner: a guest may have signed in while the CAD
+ * reader was working, which gives their files to the account. Never pass an id from the browser.
+ */
+export const confirmPreview = (fileId: string) =>
+  confirm(and(eq(files.id, fileId), ne(files.purpose, "cad"))!);
+
+async function confirm(where: SQL) {
+  const [file] = await db().select().from(files).where(where);
   if (!file || file.uploadedAt) return file ?? null;
   const stored = await storage().head(file.storageKey);
   if (!stored || stored.sizeBytes === 0) return null;
   const [confirmed] = await db()
     .update(files)
     .set({ sizeBytes: stored.sizeBytes, uploadedAt: new Date() })
-    .where(mine)
+    .where(eq(files.id, file.id))
     .returning();
   return confirmed;
 }

@@ -22,7 +22,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 - **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. Start all of a drop's uploads in one request: a new visitor's parallel requests would each make a separate guest. A new table with an owner must be added there.
 - **Input:** parse it with Zod in every action and route.
 - **Settings:** read them with `env()`, never `process.env`, and add new ones to `.env.example`.
-- **Tables:** change `src/db/schema`, then run `pnpm db:generate`. Migrations are numbered, so if two branches both add one, delete yours after merging and generate it again. Never edit one that is already in `main`.
+- **Tables:** change `src/db/schema`, then run `pnpm db:generate`. Migrations are numbered, so if two branches both add one, delete yours after merging and generate it again, then recreate your local database. Never edit one that is already in `main`.
 
 ## Files
 
@@ -34,7 +34,7 @@ SVG previews come from customer files. Show them with `<img>`, or clean them bef
 
 `uploading` → `analyzing` → `ready` or `failed`. `readCadFile()` never throws. A part whose analysis is `unsupported` is `ready`: the customer can ask for a custom quote. `failed` means the file couldn't be read.
 
-Reading takes up to a minute, and a guest can sign in meanwhile, which changes the part's owner. Check the owner when the work starts, then save the result by part id alone.
+Reading takes up to a minute, and a guest can sign in meanwhile, which changes the part's owner. Check the owner when the work starts, then save the result by part id alone, and confirm its previews with `confirmPreview()`.
 
 ## Prices
 
@@ -44,7 +44,7 @@ All the types are in `src/contracts/pricing.ts`.
 - `margin` is a share of the selling price: price = cost ÷ (1 − margin).
 - Rate cards don't change once active. Saving new rates makes a new card, and the latest `active_from` in the past is in force.
 - A quote is one price for one part, configuration and quantity, and is never updated. Cart items and orders point at quotes, so a new rate card can't change a price someone has seen.
-- A quote keeps the measurements it priced. If the customer then corrects the units, the part changes and its old quotes don't, so an order copies from the quote, never from the part. Correcting the units should also remove the part's old quotes from the active cart.
+- A quote keeps the measurements it priced, and an order copies from the quote. A part's units can't be corrected once it has a quote, because an old quote in a saved cart or another tab would then be for the wrong size. The customer uploads the file again instead.
 - Our costs and margin live in `quote_costs` and the rate tables. Never send either to the browser.
 - A part the store can't price gets a `custom` configuration: a plain description that an admin writes.
 - Material, size and bend limits are checked in the store, not in the CAD reader.
@@ -58,7 +58,7 @@ Each feature exports these from `src/features/<name>/index.ts`. Other code uses 
 priceConfiguration(input: { partId: string; ownerId: string; configuration: PartConfiguration; quantity: number }): Promise<PriceResult>
 /** Works the price out again. Never accepts one from the browser. */
 saveQuote(input: /* the same */): Promise<{ quote: SavedQuote } | { issues: ConfigurationIssue[] }>
-activeRateCard(): Promise<RateCard | null> // server only: it holds the margin
+getActiveRateCard(): Promise<RateCard | null> // server only: it holds the margin
 
 // parts
 getPart(input: { partId: string; ownerId: string }): Promise<Part | null>
@@ -74,7 +74,7 @@ Answering a custom quote saves a `quotes` row with `source: "custom"` directly, 
 
 ## Orders
 
-- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. A part over every method's limits goes to a custom quote.
+- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. A part over every method's limits goes to a custom quote. Its answer carries the agreed freight in `shippingCents`: checkout adds that amount and leaves the item out of the rate table.
 - **Minimum order:** checkout stays closed until the subtotal reaches `minOrderCents`, and the cart says how much is missing.
 - **Review** comes after payment. An order at or above `reviewOrderCents` becomes `in_review` instead of `paid`, and an admin releases or refunds it.
 

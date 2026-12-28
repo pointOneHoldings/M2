@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { GET, PUT } from "@/app/api/storage/route";
 import { db, files, user } from "@/db";
-import { cadFormatOf, confirmUpload, downloadUrl, startUpload } from "./files";
+import { cadFormatOf, confirmPreview, confirmUpload, downloadUrl, startUpload } from "./files";
 import { localStorage } from "./storage";
 
 let ownerId: string;
@@ -40,6 +40,15 @@ test("an uploaded file can't be replaced, even at the same moment", async () => 
   const { upload } = await startUpload({ ownerId, name: "a.dxf", extension: "dxf" });
   const statuses = await Promise.all([put(upload.url, "one"), put(upload.url, "two")]);
   expect(statuses.map((r) => r.status).sort()).toEqual([201, 409]);
+});
+
+test("a preview is confirmed even if its owner changed, but a customer's file isn't", async () => {
+  const preview = await startUpload({ ownerId, name: "a.glb", extension: "glb" });
+  const cad = await startUpload({ ownerId, name: "a.dxf", extension: "dxf" });
+  await put(preview.upload.url, "glb");
+  await put(cad.upload.url, "dxf");
+  expect((await confirmPreview(preview.file.id))?.sizeBytes).toBe(3);
+  expect(await confirmPreview(cad.file.id)).toBeNull();
 });
 
 test("an upload over the limit is refused and leaves nothing behind", async () => {
