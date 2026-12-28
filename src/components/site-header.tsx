@@ -12,6 +12,7 @@ export async function SiteHeader() {
           {siteConfig.name}
         </Link>
         {user?.isAdmin && <Link href="/admin">Admin</Link>}
+        <Link href="/parts">Parts</Link>
         <Link href={signedIn ? "/account" : "/sign-in"}>{signedIn ? "Account" : "Sign in"}</Link>
       </nav>
     </header>

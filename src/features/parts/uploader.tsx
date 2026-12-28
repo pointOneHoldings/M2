@@ -1,0 +1,193 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useRef, useState } from "react";
+import { Button, ErrorText } from "@/components/ui";
+import { startParts } from "./actions";
+import { messageOf, putFile, requestAnalysis } from "./client";
+import { MAX_FILES_AT_ONCE, type PartView } from "./part";
+import { PartCard } from "./part-card";
+
+type Upload = { key: string; file: File } & (
+  | { state: "uploading"; progress: number }
+  | { state: "measuring" }
+  | { state: "failed"; message: string; canRetry: boolean }
+  | { state: "done"; part: PartView }
+);
+
+/** The front door: drop files, watch them upload, check the size, configure. */
+export function Uploader() {
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [notice, setNotice] = useState<string>();
+  const [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const update = useCallback((next: Upload) => {
+    setUploads((all) => all.map((upload) => (upload.key === next.key ? next : upload)));
+  }, []);
+
+  async function send(items: { key: string; file: File }[]) {
+    try {
+      const started = await startParts(
+        items.map(({ file }) => ({ name: file.name, sizeBytes: file.size })),
+      );
+      await Promise.all(
+        items.map(async (item, index) => {
+          const start = started[index];
+          if ("error" in start)
+            return update({ ...item, state: "failed", message: start.error, canRetry: false });
+          try {
+            await putFile(start.upload, item.file, (progress) =>
+              update({ ...item, state: "uploading", progress }),
+            );
+            update({ ...item, state: "measuring" });
+            update({ ...item, state: "done", part: await requestAnalysis(start.partId) });
+          } catch (error) {
+            update({ ...item, state: "failed", message: messageOf(error), canRetry: true });
+          }
+        }),
+      );
+    } catch (error) {
+      for (const item of items)
+        update({ ...item, state: "failed", message: messageOf(error), canRetry: true });
+    }
+  }
+
+  function add(list: FileList | null) {
+    const all = Array.from(list ?? []);
+    const files = all.filter((file) => file.size > 0).slice(0, MAX_FILES_AT_ONCE);
+    setNotice(
+      all.length > MAX_FILES_AT_ONCE
+        ? `We took the first ${MAX_FILES_AT_ONCE} files. Add the rest once these are done.`
+        : files.length < all.length
+          ? "We skipped a file because it's empty."
+          : undefined,
+    );
+    if (files.length === 0) return;
+    const items = files.map((file) => ({ key: crypto.randomUUID(), file }));
+    setUploads((current) => [
+      ...items.map((item) => ({ ...item, state: "uploading" as const, progress: 0 })),
+      ...current,
+    ]);
+    void send(items);
+  }
+
+  function retry({ key, file }: Upload) {
+    update({ key, file, state: "uploading", progress: 0 });
+    void send([{ key, file }]);
+  }
+
+  return (
+    <div className="space-y-4 text-left">
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          add(event.dataTransfer.files);
+        }}
+        className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-12 text-center transition-colors ${
+          dragging ? "border-accent bg-accent/5" : "border-line bg-surface"
+        }`}
+      >
+        <p className="text-lg font-medium">Drop your part files here</p>
+        <p className="mt-1 mb-5 text-sm text-muted">
+          STEP or DXF, up to {MAX_FILES_AT_ONCE} files of 50 MB each. One part per file.
+        </p>
+        <Button onClick={() => input.current?.click()}>Choose files</Button>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept=".step,.stp,.dxf"
+          aria-label="Part files"
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(event) => {
+            add(event.target.files);
+            event.target.value = ""; // So the same file can be picked again.
+          }}
+        />
+      </div>
+      {notice && (
+        <p role="status" className="text-sm text-muted">
+          {notice}
+        </p>
+      )}
+      {uploads.length > 0 && (
+        <ul className="space-y-3" aria-label="Your uploads">
+          {uploads.map((upload) => (
+            <li key={upload.key}>
+              {upload.state === "done" ? (
+                <DoneCard upload={upload} onChange={update} />
+              ) : (
+                <UploadRow upload={upload} onRetry={() => retry(upload)} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {uploads.some((upload) => upload.state === "done") && (
+        <p className="text-sm text-muted">
+          We keep these in{" "}
+          <Link href="/parts" className="text-accent underline">
+            your parts
+          </Link>
+          .
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DoneCard({
+  upload,
+  onChange,
+}: {
+  upload: Extract<Upload, { state: "done" }>;
+  onChange: (upload: Upload) => void;
+}) {
+  const changePart = useCallback(
+    (part: PartView) => onChange({ ...upload, part }),
+    [upload, onChange],
+  );
+  return <PartCard part={upload.part} onChange={changePart} />;
+}
+
+function UploadRow({
+  upload,
+  onRetry,
+}: {
+  upload: Exclude<Upload, { state: "done" }>;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface p-4">
+      <div className="min-w-48 flex-1 space-y-2">
+        <p className="font-medium break-words">{upload.file.name}</p>
+        {upload.state === "failed" ? (
+          <ErrorText>{upload.message}</ErrorText>
+        ) : upload.state === "measuring" ? (
+          <p className="text-sm text-muted">Measuring your part…</p>
+        ) : (
+          <progress
+            value={upload.progress}
+            aria-label={`Uploading ${upload.file.name}`}
+            className="block h-1.5 w-full overflow-hidden rounded-full accent-accent"
+          />
+        )}
+      </div>
+      {upload.state === "failed" && upload.canRetry && (
+        <Button variant="secondary" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
