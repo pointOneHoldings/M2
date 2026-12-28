@@ -15,7 +15,7 @@ import type {
 } from "@/contracts/pricing";
 import { db, parts, quotes, type Queryable } from "@/db";
 import { loadCatalog, type Catalog } from "./catalog";
-import { evaluate } from "./engine";
+import { estimate, evaluate } from "./engine";
 import { checkPart, checkServiceForPart, checkStock, offersFor, processOf } from "./rules";
 
 export type PriceInput = {
@@ -123,6 +123,25 @@ export async function saveQuote(
       });
     return { quote };
   });
+}
+
+/**
+ * For an admin pricing by hand: our cost and usual price for a part outside the limits. Null
+ * when it wasn't measured well enough or the choices have no rate. Never show it to a customer.
+ */
+export async function estimatePrice(
+  analysis: PartAnalysis,
+  configuration: PartConfiguration,
+  quantity: number,
+) {
+  const catalog = await loadCatalog();
+  const price = catalog && estimate(analysis, configuration, quantity, catalog);
+  if (!price || price.unitPriceCents === null) return null;
+  return {
+    quantity,
+    costCents: Math.ceil(price.breakdown.unitCost * 100 - 1e-6),
+    unitPriceCents: price.unitPriceCents,
+  };
 }
 
 /**

@@ -122,7 +122,11 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
         discount: show(discount * 100),
       })),
       sheets: Object.fromEntries(
-        sheets.map(({ stock, rate }) => [stock.id, draftRow(SHEET_FIELDS, rate)]),
+        sheets.map(({ stock, rate }) => [
+          stock.id,
+          // Bend setup is stored as 0 for sheet that isn't bent, but means nothing there.
+          draftRow(SHEET_FIELDS, rate?.bendEach === null ? { ...rate, bendSetup: null } : rate),
+        ]),
       ),
       tubes: Object.fromEntries(
         tubes.map(({ stock, rate }) => [stock.id, draftRow(TUBE_FIELDS, rate)]),

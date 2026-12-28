@@ -71,7 +71,7 @@ export function NumberField({
 /** A number box inside a table, named by its row and column. */
 export function CellInput({
   error,
-  className = "w-20",
+  className = "w-17",
   ...props
 }: ComponentProps<"input"> & { error?: string }) {
   return (

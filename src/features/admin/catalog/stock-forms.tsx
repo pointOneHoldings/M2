@@ -12,6 +12,7 @@ export function AddSheetForm({ materialId }: { materialId: string }) {
     <ActionForm
       action={addSheet.bind(null, materialId)}
       submitLabel="Add sheet"
+      clearOnSuccess
       variant="secondary"
     >
       <div className="grid gap-5 sm:grid-cols-2">
@@ -25,7 +26,12 @@ export function AddSheetForm({ materialId }: { materialId: string }) {
 export function AddTubeForm({ materialId }: { materialId: string }) {
   const [profile, setProfile] = useState<TubeProfile>("square");
   return (
-    <ActionForm action={addTube.bind(null, materialId)} submitLabel="Add tube" variant="secondary">
+    <ActionForm
+      action={addTube.bind(null, materialId)}
+      submitLabel="Add tube"
+      clearOnSuccess
+      variant="secondary"
+    >
       <div className="grid gap-5 sm:grid-cols-2">
         <Select
           label="Shape"

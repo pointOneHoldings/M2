@@ -109,7 +109,7 @@ export async function listChoices() {
     rows.map(({ id, label, material }) => ({
       value: `${process}:${id}`,
       group: `${material.name} ${material.grade}, ${process}`,
-      label,
+      label: `${material.name} ${material.grade}, ${label}`,
     }));
   return {
     stock: [...stock("sheet", sheets), ...stock("tube", tubes)],

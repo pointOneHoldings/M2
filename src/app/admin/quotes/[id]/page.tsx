@@ -9,11 +9,18 @@ import { day, money, show } from "@/features/admin/numbers";
 import { saveRequestNote } from "@/features/custom-quotes/actions";
 import { AnswerForm, DeclineForm, type BendRow } from "@/features/custom-quotes/answer-form";
 import { getRequest, listChoices, STATUS_LABELS } from "@/features/custom-quotes/store";
-import { getActiveRateCard } from "@/features/pricing";
+import { estimatePrice, getActiveRateCard } from "@/features/pricing";
 import { downloadUrl } from "@/server/files";
 import { requireAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Custom quote" };
+
+const UNITS = { in: "Inches", mm: "Millimeters" };
+const UNIT_SOURCES = {
+  file: ", from the file",
+  override: ", set by the customer",
+  assumed: ", assumed: the file didn’t say",
+};
 
 function measurements(analysis: PartAnalysis): [string, string][] {
   const { tube, flatSizeIn, sizeIn } = analysis;
@@ -21,7 +28,7 @@ function measurements(analysis: PartAnalysis): [string, string][] {
   const rows: [string, string | false][] = [
     ["Kind", analysis.kind],
     ["Size", by(sizeIn.filter((side) => side > 0))],
-    ["Units", `${analysis.units.used}, ${analysis.units.source}`],
+    ["Units", UNITS[analysis.units.used] + UNIT_SOURCES[analysis.units.source]],
     ["Flat size", flatSizeIn !== null && by(flatSizeIn)],
     ["Thickness", analysis.thicknessIn !== null && `${show(analysis.thicknessIn)} in`],
     [
@@ -60,6 +67,11 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
     angleDeg: chosenBends?.[index]?.angleDeg ?? bend.angleDeg,
     direction: chosenBends?.[index]?.direction ?? bend.direction,
   }));
+
+  const estimate =
+    analysis && configuration
+      ? await estimatePrice(analysis, configuration, quote?.quantity ?? request.quantity)
+      : null;
 
   return (
     <>
@@ -160,6 +172,13 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
             <h2 className="mb-4 text-lg font-semibold">
               {quote ? "Send a new price" : "Send a price"}
             </h2>
+            {estimate && (
+              <p className="mb-5 text-sm">
+                At today’s rates, ignoring size limits, each part costs {money(estimate.costCents)}{" "}
+                and would sell for {money(estimate.unitPriceCents)} at a quantity of{" "}
+                {estimate.quantity}.
+              </p>
+            )}
             {part.status === "ready" && part.analyzedAt ? (
               <AnswerForm
                 requestId={id}

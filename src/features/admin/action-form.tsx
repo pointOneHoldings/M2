@@ -11,6 +11,7 @@ export function ActionForm({
   submitLabel,
   variant,
   confirm,
+  clearOnSuccess,
   className = "space-y-5",
   children,
 }: {
@@ -19,6 +20,8 @@ export function ActionForm({
   variant?: "primary" | "secondary";
   /** What to ask before sending, for steps that can't be taken back. */
   confirm?: (form: FormData) => string;
+  /** For forms that add things, so the next one starts empty. */
+  clearOnSuccess?: boolean;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -28,12 +31,14 @@ export function ActionForm({
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     if (confirm && !question) return setQuestion(confirm(form));
     setQuestion(undefined);
     setResult(undefined);
     startTransition(async () => {
       const next = await action(form);
+      if (clearOnSuccess && "message" in next) element.reset();
       startTransition(() => setResult(next));
     });
   }

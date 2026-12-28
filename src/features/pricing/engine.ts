@@ -85,6 +85,46 @@ export function sellingPriceCents(cost: number, margin: number, discount: number
   return Math.ceil(price * 100 - 1e-6);
 }
 
+function priceFor(
+  analysis: PartAnalysis,
+  offer: StockOffer,
+  services: ServiceOffer[],
+  quantity: number,
+  { margin, wasteFactor, quantityDiscounts }: Catalog["card"],
+) {
+  const lines = costLines(analysis, offer, services, wasteFactor, quantity);
+  const unitCost = lines.reduce((sum, line) => sum + line.unitCost, 0);
+  const quantityDiscount = discountFor(quantity, quantityDiscounts);
+  const breakdown: CostBreakdown = { lines, unitCost, margin, quantityDiscount };
+  return { unitPriceCents: sellingPriceCents(unitCost, margin, quantityDiscount), breakdown };
+}
+
+const stockIdOf = (configuration: PartConfiguration) =>
+  configuration.process === "sheet" ? configuration.sheetStockId : configuration.tubeStockId;
+
+const selectedServices = (configuration: PartConfiguration, catalog: Catalog) =>
+  catalog.services.filter(({ service }) =>
+    configuration.services.some(({ serviceId }) => serviceId === service.id),
+  );
+
+/** The price if there were no limits. Null when something it needs isn't known. */
+export function estimate(
+  analysis: PartAnalysis,
+  configuration: PartConfiguration,
+  quantity: number,
+  catalog: Catalog,
+) {
+  if (checkPart(analysis).length > 0) return null;
+  const offer = offersFor(analysis, catalog).find(
+    ({ stock }) => stock.id === stockIdOf(configuration),
+  );
+  const services = selectedServices(configuration, catalog);
+  if (!offer || services.length < configuration.services.length) return null;
+  if (analysis.kind === "bent" && offer.process === "sheet" && offer.rate.bendEach === null)
+    return null;
+  return priceFor(analysis, offer, services, quantity, catalog.card);
+}
+
 export type Evaluation =
   | {
       status: "priced";
@@ -121,8 +161,7 @@ export function evaluate(
     });
   }
 
-  const stockId =
-    configuration.process === "sheet" ? configuration.sheetStockId : configuration.tubeStockId;
+  const stockId = stockIdOf(configuration);
   const offers = offersFor(analysis, catalog);
   const offer = offers.find(({ stock }) => stock.id === stockId);
   const { issuesByStockId, notOffered } = checkStock(analysis, offers);
@@ -133,19 +172,8 @@ export function evaluate(
   ];
   if (!offer || issues.length > 0) return unavailable(...issues);
 
-  const { margin, wasteFactor, quantityDiscounts } = catalog.card;
-  const services = catalog.services.filter(({ service }) =>
-    configuration.services.some(({ serviceId }) => serviceId === service.id),
-  );
-  const priceAt = (count: number) => {
-    const lines = costLines(analysis, offer, services, wasteFactor, count);
-    const unitCost = lines.reduce((sum, line) => sum + line.unitCost, 0);
-    const quantityDiscount = discountFor(count, quantityDiscounts);
-    return {
-      unitPriceCents: sellingPriceCents(unitCost, margin, quantityDiscount),
-      breakdown: { lines, unitCost, margin, quantityDiscount },
-    };
-  };
+  const services = selectedServices(configuration, catalog);
+  const priceAt = (count: number) => priceFor(analysis, offer, services, count, catalog.card);
 
   const { unitPriceCents, breakdown } = priceAt(quantity);
   if (unitPriceCents === null || unitPriceCents * quantity > MAX_TOTAL_CENTS) {

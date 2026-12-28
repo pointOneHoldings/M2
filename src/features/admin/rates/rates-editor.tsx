@@ -195,7 +195,7 @@ export function RatesEditor({
                       <td key={name} className="pr-2 pb-2">
                         <CellInput
                           aria-label={`Shipping ${index + 1}: ${name}`}
-                          className={name === "name" || name === "carrier" ? "w-28" : "w-20"}
+                          className={name === "name" || name === "carrier" ? "w-28" : "w-17"}
                           inputMode={name === "name" || name === "carrier" ? "text" : "decimal"}
                           value={method[name]}
                           error={errors[`shipping.${index}.${name}`]}

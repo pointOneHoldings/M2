@@ -36,7 +36,7 @@ export default async function AdminPage() {
               : `${waiting} ${waiting === 1 ? "request is" : "requests are"} waiting for a price.`}
           </p>
           <Link href="/admin/quotes" className="mt-4 inline-block text-sm text-accent underline">
-            {waiting === 0 ? "See past quotes" : "Answer them"}
+            {waiting === 0 ? "See past quotes" : "Open the queue"}
           </Link>
         </Card>
         <Card>
