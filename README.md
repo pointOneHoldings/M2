@@ -16,7 +16,7 @@ pnpm dev                 # http://localhost:3000
 
 Nothing else needs an account. Files go to `.data/files`, emails to `.data/outbox`, and CAD measurements come from samples until `CAD_READER_URL` points at the Python reader.
 
-To open `/admin`, sign up in the store, open the confirmation link in `.data/outbox`, and run `pnpm admin:grant you@example.com`.
+To open `/admin`, sign up in the store and run `pnpm admin:grant you@example.com`. Then choose a new password with **Forgot password**; the email lands in `.data/outbox`.
 
 ## Check it
 

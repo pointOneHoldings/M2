@@ -34,7 +34,13 @@ const schema = z
       issue("RESEND_API_KEY", "Required when EMAIL_DRIVER is resend");
 
     // A real deployment must not run on the stand-ins.
-    if (env.NODE_ENV !== "production" || env.ALLOW_STAND_INS) return;
+    if (env.NODE_ENV !== "production") return;
+    if (env.ALLOW_STAND_INS) {
+      const { hostname } = new URL(env.APP_URL);
+      if (!["localhost", "127.0.0.1"].includes(hostname))
+        issue("ALLOW_STAND_INS", "Only works when APP_URL is on localhost");
+      return;
+    }
     if (!env.APP_URL.startsWith("https://")) issue("APP_URL", "Must use https");
     if (env.AUTH_SECRET.startsWith(DEV_SECRET)) issue("AUTH_SECRET", "Set a secret of your own");
     if (env.CAD_READER_SECRET?.startsWith(DEV_SECRET))

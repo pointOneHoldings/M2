@@ -23,7 +23,7 @@ import { bigCents, cents, createdAt, id, json, time, updatedAt } from "./columns
 import { parts } from "./parts";
 
 export const quoteSource = pgEnum("quote_source", ["instant", "custom"]);
-export const cartStatus = pgEnum("cart_status", ["active", "saved", "ordered"]);
+export const cartStatus = pgEnum("cart_status", ["active", "saved"]);
 export const customQuoteStatus = pgEnum("custom_quote_status", [
   "new",
   "in_review",
@@ -163,7 +163,6 @@ export const orders = pgTable(
       .unique()
       .default(sql`nextval('order_numbers')`),
     ownerId: ownerId("owner_id"),
-    cartId: uuid("cart_id").references(() => carts.id, { onDelete: "set null" }),
     status: orderStatus("status").notNull().default("pending_payment"),
     /** Lets a guest open the status page from an email. Treat it as a password. */
     accessToken: text("access_token")

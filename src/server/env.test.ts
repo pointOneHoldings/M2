@@ -22,6 +22,7 @@ test("accepts a complete production setup, and stand-ins when they are allowed",
 
 test.each([
   ["STORAGE_DRIVER", "local"],
+  ["ALLOW_STAND_INS", "true"],
   ["EMAIL_DRIVER", "log"],
   ["CAD_READER_URL", ""],
   ["APP_URL", "http://localhost:3000"],

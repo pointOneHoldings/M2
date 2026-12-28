@@ -66,6 +66,8 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 
 ## Orders
 
+Once an order is paid, remove its quotes from its owner's active cart, matching on `quote_id`. There is no link from order to cart, because signing in can merge a guest's cart into another.
+
 An order copies the part's name, configuration and measurements into `order_items`. `order_events` is its history, and rows marked `visible_to_customer` make up the customer's status page. `orders.access_token` lets a guest open that page from an email, so treat it as a password.
 
 Stripe can send an event twice. Insert its id into `stripe_events` first, in the same transaction as the work, and stop if it's already there.
