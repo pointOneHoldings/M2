@@ -1,21 +1,18 @@
-/** pnpm admin:grant someone@example.com — they need an account first. */
+/** pnpm admin:grant someone@example.com. They need an account first. */
 import "./load-env";
-import { and, eq } from "drizzle-orm";
-import { db, user } from "../src/db";
+import { db } from "../src/db";
+import { grantAdmin } from "../src/server/admins";
 
-const email = process.argv[2]?.trim().toLowerCase();
+const email = process.argv[2];
 if (!email) {
   console.error("Usage: pnpm admin:grant someone@example.com");
   process.exit(1);
 }
-const updated = await db()
-  .update(user)
-  .set({ role: "admin" })
-  .where(and(eq(user.email, email), eq(user.isAnonymous, false)))
-  .returning({ id: user.id });
-await db().$client.end();
-if (updated.length === 0) {
+if (await grantAdmin(email)) {
+  console.log(`${email} is now an admin. Their old password no longer works:`);
+  console.log("they should choose a new one with Forgot password on the sign-in page.");
+} else {
   console.error(`No account uses ${email}. Sign up in the store first.`);
-  process.exit(1);
+  process.exitCode = 1;
 }
-console.log(`${email} is now an admin.`);
+await db().$client.end();

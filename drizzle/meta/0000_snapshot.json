@@ -1,5 +1,5 @@
 {
-  "id": "ff554b84-8eb3-40ce-9888-3903b5f1f2cb",
+  "id": "f80f72e4-6b4f-4a62-9c1d-a8d087b7b82e",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2193,7 +2193,7 @@
         },
         "total_cents": {
           "name": "total_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         }
@@ -2262,7 +2262,7 @@
       "checkConstraints": {
         "order_items_total": {
           "name": "order_items_total",
-          "value": "\"order_items\".\"total_cents\" = \"order_items\".\"unit_price_cents\" * \"order_items\".\"quantity\""
+          "value": "\"order_items\".\"total_cents\" = \"order_items\".\"unit_price_cents\"::bigint * \"order_items\".\"quantity\""
         }
       },
       "isRLSEnabled": false
@@ -2290,12 +2290,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "cart_id": {
-          "name": "cart_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -2338,25 +2332,25 @@
         },
         "subtotal_cents": {
           "name": "subtotal_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
         "shipping_cents": {
           "name": "shipping_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
         "tax_cents": {
           "name": "tax_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
         "total_cents": {
           "name": "total_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -2456,19 +2450,6 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
-        },
-        "orders_cart_id_carts_id_fk": {
-          "name": "orders_cart_id_carts_id_fk",
-          "tableFrom": "orders",
-          "tableTo": "carts",
-          "columnsFrom": [
-            "cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2566,7 +2547,7 @@
         },
         "total_cents": {
           "name": "total_cents",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -2655,7 +2636,7 @@
         },
         "quotes_total": {
           "name": "quotes_total",
-          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"unit_price_cents\" * \"quotes\".\"quantity\""
+          "value": "\"quotes\".\"total_cents\" = \"quotes\".\"unit_price_cents\"::bigint * \"quotes\".\"quantity\""
         },
         "quotes_rate_card": {
           "name": "quotes_rate_card",
@@ -2842,8 +2823,7 @@
       "schema": "public",
       "values": [
         "active",
-        "saved",
-        "ordered"
+        "saved"
       ]
     },
     "public.custom_quote_status": {

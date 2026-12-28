@@ -4,7 +4,7 @@ CREATE TYPE "public"."tube_profile" AS ENUM('round', 'square', 'rect');--> state
 CREATE TYPE "public"."cad_format" AS ENUM('dxf', 'step');--> statement-breakpoint
 CREATE TYPE "public"."file_purpose" AS ENUM('cad', 'preview_glb', 'preview_svg');--> statement-breakpoint
 CREATE TYPE "public"."part_status" AS ENUM('uploading', 'analyzing', 'ready', 'failed');--> statement-breakpoint
-CREATE TYPE "public"."cart_status" AS ENUM('active', 'saved', 'ordered');--> statement-breakpoint
+CREATE TYPE "public"."cart_status" AS ENUM('active', 'saved');--> statement-breakpoint
 CREATE TYPE "public"."custom_quote_status" AS ENUM('new', 'in_review', 'answered', 'declined');--> statement-breakpoint
 CREATE TYPE "public"."order_status" AS ENUM('pending_payment', 'in_review', 'paid', 'in_production', 'shipped', 'delivered', 'cancelled', 'refunded');--> statement-breakpoint
 CREATE TYPE "public"."quote_source" AS ENUM('instant', 'custom');--> statement-breakpoint
@@ -287,25 +287,24 @@ CREATE TABLE "order_items" (
 	"analysis" jsonb NOT NULL,
 	"quantity" integer NOT NULL,
 	"unit_price_cents" integer NOT NULL,
-	"total_cents" integer NOT NULL,
-	CONSTRAINT "order_items_total" CHECK ("order_items"."total_cents" = "order_items"."unit_price_cents" * "order_items"."quantity")
+	"total_cents" bigint NOT NULL,
+	CONSTRAINT "order_items_total" CHECK ("order_items"."total_cents" = "order_items"."unit_price_cents"::bigint * "order_items"."quantity")
 );
 --> statement-breakpoint
 CREATE TABLE "orders" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"number" integer DEFAULT nextval('order_numbers') NOT NULL,
 	"owner_id" text NOT NULL,
-	"cart_id" uuid,
 	"status" "order_status" DEFAULT 'pending_payment' NOT NULL,
 	"access_token" text DEFAULT replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '') NOT NULL,
 	"contact_email" text NOT NULL,
 	"shipping_address" jsonb NOT NULL,
 	"shipping" jsonb NOT NULL,
 	"po_number" text,
-	"subtotal_cents" integer NOT NULL,
-	"shipping_cents" integer NOT NULL,
-	"tax_cents" integer NOT NULL,
-	"total_cents" integer NOT NULL,
+	"subtotal_cents" bigint NOT NULL,
+	"shipping_cents" bigint NOT NULL,
+	"tax_cents" bigint NOT NULL,
+	"total_cents" bigint NOT NULL,
 	"stripe_checkout_session_id" text,
 	"stripe_payment_intent_id" text,
 	"paid_at" timestamp with time zone,
@@ -328,14 +327,14 @@ CREATE TABLE "quotes" (
 	"configuration" jsonb NOT NULL,
 	"quantity" integer NOT NULL,
 	"unit_price_cents" integer NOT NULL,
-	"total_cents" integer NOT NULL,
+	"total_cents" bigint NOT NULL,
 	"production_days" integer NOT NULL,
 	"cost_breakdown" jsonb,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "quotes_quantity_positive" CHECK ("quotes"."quantity" > 0),
 	CONSTRAINT "quotes_price_positive" CHECK ("quotes"."unit_price_cents" > 0),
-	CONSTRAINT "quotes_total" CHECK ("quotes"."total_cents" = "quotes"."unit_price_cents" * "quotes"."quantity"),
+	CONSTRAINT "quotes_total" CHECK ("quotes"."total_cents" = "quotes"."unit_price_cents"::bigint * "quotes"."quantity"),
 	CONSTRAINT "quotes_rate_card" CHECK ("quotes"."source" = 'custom' or "quotes"."rate_card_id" is not null)
 );
 --> statement-breakpoint
@@ -384,7 +383,6 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_order_id_orders_id_fk" FOR
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_quote_id_quotes_id_fk" FOREIGN KEY ("quote_id") REFERENCES "public"."quotes"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_cart_id_carts_id_fk" FOREIGN KEY ("cart_id") REFERENCES "public"."carts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_rate_card_id_rate_cards_id_fk" FOREIGN KEY ("rate_card_id") REFERENCES "public"."rate_cards"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "shipments" ADD CONSTRAINT "shipments_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

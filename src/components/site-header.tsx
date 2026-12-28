@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { countCartItems } from "@/features/cart/queries";
 import { siteConfig } from "@/lib/site";
+import { KeepSignedIn } from "./keep-signed-in";
 import { getCurrentUser } from "@/server/session";
 
 export async function SiteHeader() {
@@ -17,6 +18,7 @@ export async function SiteHeader() {
         <Link href={signedIn ? "/account" : "/sign-in"}>{signedIn ? "Account" : "Sign in"}</Link>
         <Link href="/cart">Cart{cartItems > 0 && ` (${cartItems})`}</Link>
       </nav>
+      {user && <KeepSignedIn />}
     </header>
   );
 }

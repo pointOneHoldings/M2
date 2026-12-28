@@ -1,7 +1,21 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
-import { cartItems, carts, db, files, parts, quotes, rateCards, sheetStock, user } from "@/db";
+import {
+  cartItems,
+  carts,
+  db,
+  files,
+  orders,
+  parts,
+  quotes,
+  rateCards,
+  session,
+  sheetStock,
+  user,
+  verification,
+} from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { grantAdmin } from "./admins";
 import { auth } from "./auth";
 
 beforeAll(async () => {
@@ -89,6 +103,27 @@ test("a guest who signs in to an account with a cart gets both carts together", 
   const id = account.data.user.id;
   const first = await addToCart(id, "old");
   const guest = await guestWithCart("new");
+  // They had already started to check out.
+  const [order] = await db()
+    .insert(orders)
+    .values({
+      ownerId: guest.ownerId,
+      contactEmail: "two-carts@example.com",
+      shippingAddress: {
+        name: "Test",
+        line1: "1 Main St",
+        city: "Austin",
+        state: "TX",
+        postalCode: "78701",
+        country: "US",
+      },
+      shipping: { name: "Ground", carrier: "UPS", minDays: 2, maxDays: 5 },
+      subtotalCents: 3_000_000_000,
+      shippingCents: 0,
+      taxCents: 0,
+      totalCents: 3_000_000_000,
+    })
+    .returning();
   const signedIn = await call(
     "/sign-in/email",
     { email: "two-carts@example.com", password },
@@ -96,6 +131,8 @@ test("a guest who signs in to an account with a cart gets both carts together", 
   );
   expect(signedIn.status).toBe(200);
   expect(await cartOf(id)).toEqual([first.id, guest.quote.id].sort());
+  const [moved] = await db().select().from(orders).where(eq(orders.id, order.id));
+  expect(moved).toMatchObject({ ownerId: id, totalCents: 3_000_000_000 });
   expect(await db().select().from(carts).where(eq(carts.ownerId, id))).toHaveLength(1);
   expect(await db().select().from(user).where(eq(user.id, guest.ownerId))).toHaveLength(0);
 });
@@ -117,4 +154,48 @@ test("nobody can make themselves an admin", async () => {
   await call("/update-user", { role: "admin" }, account.cookie);
   const admins = await db().select().from(user).where(eq(user.role, "admin"));
   expect(admins).toEqual([]);
+});
+
+test("a renewed session sends the browser a new cookie", async () => {
+  const guest = await call("/sign-in/anonymous", {});
+  await db()
+    .update(session)
+    .set({ expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30) })
+    .where(eq(session.userId, guest.data.user.id));
+  const headers = new Headers({ cookie: guest.cookie });
+  const expiry = async () =>
+    (await db().select().from(session).where(eq(session.userId, guest.data.user.id)))[0].expiresAt;
+  const before = await expiry();
+
+  await auth().api.getSession({ headers, query: { disableRefresh: true } });
+  expect(await expiry()).toEqual(before);
+
+  const renewed = await auth().handler(
+    new Request("http://localhost:3000/api/auth/get-session", { headers }),
+  );
+  expect(renewed.headers.getSetCookie().join()).toContain("session_token");
+  expect((await expiry()).getTime()).toBeGreaterThan(before.getTime());
+});
+
+test("becoming an admin locks out whoever created the account", async () => {
+  const email = "boss@example.com";
+  const stranger = await signUp(email);
+  expect(await grantAdmin("nobody@example.com")).toBe(false);
+  expect(await grantAdmin(" Boss@Example.com ")).toBe(true);
+
+  const headers = new Headers({ cookie: stranger.cookie });
+  expect(await auth().api.getSession({ headers })).toBeNull();
+  expect((await call("/sign-in/email", { email, password })).status).toBe(401);
+
+  // The owner of the inbox chooses a new password and gets in.
+  await call("/request-password-reset", { email, redirectTo: "/reset-password" });
+  const [{ identifier }] = await db()
+    .select()
+    .from(verification)
+    .where(like(verification.identifier, "reset-password:%"));
+  const token = identifier.replace("reset-password:", "");
+  const newPassword = "only the owner knows";
+  expect((await call("/reset-password", { newPassword, token })).status).toBe(200);
+  const signedIn = await call("/sign-in/email", { email, password: newPassword });
+  expect(signedIn.data.user.role).toBe("admin");
 });

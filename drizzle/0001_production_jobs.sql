@@ -8,7 +8,4 @@ CREATE TABLE "production_jobs" (
 	CONSTRAINT "production_jobs_access_token_unique" UNIQUE("access_token")
 );
 --> statement-breakpoint
-ALTER TABLE "orders" DROP CONSTRAINT "orders_cart_id_carts_id_fk";
---> statement-breakpoint
-ALTER TABLE "production_jobs" ADD CONSTRAINT "production_jobs_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "orders" DROP COLUMN "cart_id";
+ALTER TABLE "production_jobs" ADD CONSTRAINT "production_jobs_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;

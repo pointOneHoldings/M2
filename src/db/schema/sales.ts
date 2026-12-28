@@ -19,11 +19,11 @@ import type { PartConfiguration } from "@/contracts/configuration";
 import type { CostBreakdown } from "@/contracts/pricing";
 import { user } from "./auth";
 import { rateCards } from "./catalog";
-import { cents, createdAt, id, json, time, updatedAt } from "./columns";
+import { bigCents, cents, createdAt, id, json, time, updatedAt } from "./columns";
 import { parts } from "./parts";
 
 export const quoteSource = pgEnum("quote_source", ["instant", "custom"]);
-export const cartStatus = pgEnum("cart_status", ["active", "saved", "ordered"]);
+export const cartStatus = pgEnum("cart_status", ["active", "saved"]);
 export const customQuoteStatus = pgEnum("custom_quote_status", [
   "new",
   "in_review",
@@ -60,7 +60,7 @@ export const quotes = pgTable(
     configuration: json<PartConfiguration>("configuration").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
-    totalCents: cents("total_cents").notNull(),
+    totalCents: bigCents("total_cents").notNull(),
     productionDays: integer("production_days").notNull(),
     /** Our cost and margin. Admin only: never send it to a customer. */
     costBreakdown: json<CostBreakdown>("cost_breakdown"),
@@ -71,7 +71,7 @@ export const quotes = pgTable(
     index("quotes_part_idx").on(t.partId),
     check("quotes_quantity_positive", sql`${t.quantity} > 0`),
     check("quotes_price_positive", sql`${t.unitPriceCents} > 0`),
-    check("quotes_total", sql`${t.totalCents} = ${t.unitPriceCents} * ${t.quantity}`),
+    check("quotes_total", sql`${t.totalCents} = ${t.unitPriceCents}::bigint * ${t.quantity}`),
     check("quotes_rate_card", sql`${t.source} = 'custom' or ${t.rateCardId} is not null`),
   ],
 );
@@ -173,10 +173,10 @@ export const orders = pgTable(
     shippingAddress: json<Address>("shipping_address").notNull(),
     shipping: json<ShippingChoice>("shipping").notNull(),
     poNumber: text("po_number"),
-    subtotalCents: cents("subtotal_cents").notNull(),
-    shippingCents: cents("shipping_cents").notNull(),
-    taxCents: cents("tax_cents").notNull(),
-    totalCents: cents("total_cents").notNull(),
+    subtotalCents: bigCents("subtotal_cents").notNull(),
+    shippingCents: bigCents("shipping_cents").notNull(),
+    taxCents: bigCents("tax_cents").notNull(),
+    totalCents: bigCents("total_cents").notNull(),
     stripeCheckoutSessionId: text("stripe_checkout_session_id").unique(),
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
     paidAt: time("paid_at"),
@@ -219,11 +219,11 @@ export const orderItems = pgTable(
     analysis: json<PartAnalysis>("analysis").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
-    totalCents: cents("total_cents").notNull(),
+    totalCents: bigCents("total_cents").notNull(),
   },
   (t) => [
     index("order_items_order_idx").on(t.orderId),
-    check("order_items_total", sql`${t.totalCents} = ${t.unitPriceCents} * ${t.quantity}`),
+    check("order_items_total", sql`${t.totalCents} = ${t.unitPriceCents}::bigint * ${t.quantity}`),
   ],
 );
 

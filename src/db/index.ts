@@ -4,7 +4,10 @@ import { env } from "@/server/env";
 import * as schema from "./schema";
 
 function connect() {
-  return drizzle(new Pool({ connectionString: env().DATABASE_URL, max: 10 }), { schema });
+  const pool = new Pool({ connectionString: env().DATABASE_URL, max: 10 });
+  // The pool replaces dropped connections, but Node exits if nobody handles this event.
+  pool.on("error", (error) => console.error("Idle database connection dropped", error));
+  return drizzle(pool, { schema });
 }
 
 export type Database = ReturnType<typeof connect>;
