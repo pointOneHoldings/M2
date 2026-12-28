@@ -59,12 +59,18 @@ test.each([
     { ...flatSample, analysis: { ...flatSample.analysis, kind: "unsupported" } },
   ],
   ["leaves things out", false, 200, { ...flatSample, analysis: { kind: "flat" } }],
+  ["leaves out a STEP file's thickness", false, 200, flatSample, "step"],
+  ["is overloaded", true, 503, { detail: "Service Unavailable" }],
   ["crashes", true, 502, "<html>Bad gateway</html>"],
-])("a reader that %s gives an error (try again: %s)", async (_name, retryable, status, body) => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  await reader(status, body);
-  expect(await readCadFile(input)).toMatchObject({
-    status: "error",
-    error: { code: "internal", retryable },
-  });
-});
+])(
+  "a reader that %s gives an error (try again: %s)",
+  async (_name, retryable, status, body, format = "dxf") => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await reader(status, body);
+    const file = { ...input.file, format: format as "dxf" | "step" };
+    expect(await readCadFile({ ...input, file })).toMatchObject({
+      status: "error",
+      error: { code: "internal", retryable },
+    });
+  },
+);

@@ -118,6 +118,11 @@ function checkKind(part: z.infer<typeof analysisFields>, ctx: z.RefinementCtx) {
 
   rule((part.kind === "tube") === (part.tube !== null), "tube is set only for a tube");
   rule(part.kind === "bent" || part.bends.length === 0, "only a bent part has bends");
+  rule(part.kind !== "bent" || blocked || part.bends.length > 0, "a bent part needs its bends");
+  rule(
+    part.units.source !== "assumed" || part.warnings.some((w) => w.code === "units_assumed"),
+    "assumed units need a units_assumed warning",
+  );
   if (part.kind === "unsupported") {
     const empty = [
       part.flatSizeIn,
