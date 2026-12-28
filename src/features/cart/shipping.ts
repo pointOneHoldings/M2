@@ -36,6 +36,7 @@ function priceParcels(parts: ShippedPart[], rate: ShippingRate): ShippingOption 
     const [length, width, height] = unitSizeIn.map((side) => side + PACKING_IN * 2);
     if (length > rate.maxLengthIn) return null;
     if (length + 2 * (width + height) > rate.maxLengthPlusGirthIn) return null;
+    // Without the packing, which small parts share.
     const volume = unitSizeIn[0] * unitSizeIn[1] * unitSizeIn[2];
     const billedLb = Math.max(unitWeightLb, volume / CUBIC_INCHES_PER_LB);
     if (billedLb > rate.maxWeightLb) return null;

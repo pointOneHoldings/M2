@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui";
-import { getJob, type Job } from "@/features/orders/jobs";
+import { getCancelledJob, getJob, type Job } from "@/features/orders/jobs";
 import { AddressLines, Shipments } from "@/features/orders/order-parts";
 import { ShipmentForm } from "@/features/orders/shipment-form";
 import { shipJob } from "@/features/orders/shop-actions";
@@ -23,7 +23,18 @@ const UNITS = { in: "inches", ft: "feet", mm: "millimeters", cm: "centimeters", 
 export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
   const { token } = await params;
   const job = await getJob(token);
-  if (!job) notFound();
+  if (!job) {
+    const cancelled = await getCancelledJob(token);
+    if (!cancelled) notFound();
+    return (
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Job {cancelled.number} was cancelled
+        </h1>
+        <p className="mt-1">Please stop work on it, and don’t ship anything more.</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-6">

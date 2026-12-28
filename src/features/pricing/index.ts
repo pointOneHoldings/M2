@@ -4,6 +4,7 @@ export { describeConfiguration } from "./describe";
 export {
   estimatePrice,
   getPartOptions,
+  hasRealRates,
   priceConfiguration,
   saveQuote,
   type PriceInput,

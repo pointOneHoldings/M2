@@ -1,5 +1,17 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { z } from "zod";
 import type { Address } from "@/contracts/address";
 import { db, files, orderEmails, orderEvents, orderItems, orders, parts, shipments } from "@/db";
@@ -133,15 +145,22 @@ export async function countWaitingOrders() {
     .select({ orders: count() })
     .from(orders)
     .where(and(eq(orders.status, "in_production"), lt(orders.estimatedShipDate, yesterday)));
+  // Sending takes seconds, so one that's still here after minutes was forgotten or failed.
+  const minutesAgo = new Date(Date.now() - 5 * 60 * 1000);
   const unsent = await db()
     .selectDistinct({ orderId: orderEmails.orderId })
     .from(orderEmails)
-    .where(and(isNull(orderEmails.sentAt), isNotNull(orderEmails.error)));
+    .where(
+      and(
+        isNull(orderEmails.sentAt),
+        or(isNotNull(orderEmails.error), lt(orderEmails.createdAt, minutesAgo)),
+      ),
+    );
   return {
     toReview: waiting("in_review"),
     toSend: waiting("paid"),
     late: late.orders,
-    /** Orders with an email that failed. */
+    /** Orders with an email that failed or was never tried. */
     unsent: unsent.map(({ orderId }) => orderId),
   };
 }

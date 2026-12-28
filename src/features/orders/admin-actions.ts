@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { db } from "@/db";
 import { requireAdmin } from "@/server/session";
 import {
   approveOrder as approve,
@@ -41,7 +42,7 @@ export const sendToShop = async (orderId: string) =>
 
 export const sendEmailsAgain = async (orderId: string) =>
   run(orderId, async (id) => {
-    await retryEmails(id);
+    await retryEmails(db(), id);
     return null;
   });
 

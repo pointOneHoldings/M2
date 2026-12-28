@@ -3,7 +3,6 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { shipments, user, type orders, type Queryable } from "@/db";
 import { formatCents, formatDate } from "@/lib/format";
-import { siteConfig } from "@/lib/site";
 import { env } from "@/server/env";
 import { queueEmail } from "./outbox";
 import { itemsOf } from "./place-order";
@@ -59,8 +58,13 @@ async function write(tx: Queryable, kind: CustomerEmail, order: Order) {
     }
     case "refunded":
       return {
-        subject: `Order ${number} was refunded`,
-        body: ["We refunded your payment in full. Your bank may take 5 to 10 days to show it."],
+        subject:
+          order.status === "refunded"
+            ? `Order ${number} was refunded`
+            : `Order ${number}: part of your payment was returned`,
+        body: [
+          `We refunded ${order.status === "refunded" ? "your payment in full" : `${formatCents(order.refundedCents)} of your payment`}. Your bank may take 5 to 10 days to show it.`,
+        ],
       };
   }
 }
@@ -74,7 +78,7 @@ export async function emailCustomer(tx: Queryable, order: Order, kind: CustomerE
     text: [
       ...body,
       `Follow your order:\n${page}`,
-      `Questions? Write to ${siteConfig.supportEmail} and mention order ${order.number}.`,
+      `Questions? Write to ${env().SUPPORT_EMAIL} and mention order ${order.number}.`,
     ].join("\n\n"),
   });
 }

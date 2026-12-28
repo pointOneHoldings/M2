@@ -26,6 +26,7 @@ import { formatCents } from "@/lib/format";
 import { addBusinessDays } from "@/lib/business-days";
 import { emailAdmins, emailCustomer } from "./emails";
 import { queueJob, stopJob } from "./jobs";
+import { dropUnsent } from "./outbox";
 import type { OrderStatus } from "./status";
 import type { Payment } from "./stripe";
 
@@ -240,13 +241,16 @@ export const removeShipment = (orderId: string, shipmentId: string, actorId: str
       .returning();
     if (!removed) return false;
     const left = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
-    await moveOrder(
+    const now = await moveOrder(
       tx,
       orderId,
       left.length > 0 ? "shipped" : "in_production",
       `Tracking number ${removed.trackingNumber} was a mistake.`,
       { actorId },
     );
+    // The waiting email has the wrong number.
+    if ((await dropUnsent(tx, orderId, "shipped")).length > 0 && left.length > 0)
+      await emailCustomer(tx, now, "shipped");
     return true;
   });
 
@@ -275,14 +279,23 @@ export async function markRefunded(tx: Queryable, orderId: string, actorId?: str
     arrived ? "We refunded your order in full." : "Your order was cancelled and refunded in full.",
     { actorId },
   );
+  // The customer shouldn't read "going into production" after this.
+  await dropUnsent(tx, orderId, "placed", "approved", "shipped", "refunded");
   await emailCustomer(tx, refunded, "refunded");
 }
 
 /** Such as for one bad part. The order carries on. `refundedCents` is everything so far. */
 export async function addPartialRefund(tx: Queryable, orderId: string, refundedCents: number) {
   const order = await lockOrder(tx, orderId, PAID);
-  if (!order || order.refundedCents >= refundedCents) return;
-  await tx.update(orders).set({ refundedCents }).where(eq(orders.id, orderId));
+  // Stripe can report it after the rest was refunded too.
+  if (!order || order.status === "refunded" || order.refundedCents >= refundedCents) return;
+  const [now] = await tx
+    .update(orders)
+    .set({ refundedCents })
+    .where(eq(orders.id, orderId))
+    .returning();
+  await dropUnsent(tx, orderId, "refunded"); // It has an older amount.
+  await emailCustomer(tx, now, "refunded");
   const message = `We've refunded ${formatCents(refundedCents)} of your payment.`;
   await tx.insert(orderEvents).values({ orderId, message, visibleToCustomer: true });
 }

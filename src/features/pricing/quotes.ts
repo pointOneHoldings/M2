@@ -62,7 +62,7 @@ const NO_RATES: ConfigurationIssue = {
 };
 
 /** Made-up rates must never sell a real part. Admins still see estimates from them. */
-const hasRealRates = ({ card }: Catalog) =>
+export const hasRealRates = ({ card }: Pick<Catalog, "card">) =>
   !card.placeholder || env().NODE_ENV !== "production" || env().ALLOW_STAND_INS;
 
 function price(

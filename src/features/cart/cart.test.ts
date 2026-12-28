@@ -12,6 +12,7 @@ import {
   user,
 } from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { env } from "@/server/env";
 import { addMeasuredPart, flatAnalysis, steelPlate } from "../../../tests/cart-fixtures";
 import { emptyDatabase } from "../../../tests/empty-database";
 import { addCustomQuote, addPart, MAX_CART_LINES, removeItem, repriceItem } from "./cart";
@@ -158,6 +159,17 @@ test("missing rates and an overfull cart say what's wrong", async () => {
     .insert(cartItems)
     .values(extra.map((quoteId) => ({ cartId: cart.id, quoteId })));
   expect((await getCart(ownerId)).blocker).toBe("too_many");
+});
+
+test("a live site never ships at placeholder rates", async () => {
+  const local = { ...env() };
+  await add(10);
+  Object.assign(env(), { NODE_ENV: "production", ALLOW_STAND_INS: false });
+  try {
+    expect((await getCart(ownerId)).blocker).toBe("no_rates");
+  } finally {
+    Object.assign(env(), local);
+  }
 });
 
 test("a price that was replaced can't be bought, and the new one takes its place", async () => {
