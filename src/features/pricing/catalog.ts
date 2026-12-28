@@ -26,11 +26,11 @@ export async function getActiveRateCard(tx: Queryable = db()) {
 }
 
 /** Stock and services that are switched on and have a rate, in display order. */
-export async function loadCatalog(tx: Queryable = db()) {
-  const card = await getActiveRateCard(tx);
+export async function loadCatalog() {
+  const card = await getActiveRateCard();
   if (!card) return null;
   const [sheets, tubes, serviceOffers] = await Promise.all([
-    tx
+    db()
       .select({ stock: sheetStock, material: materials, rate: sheetRates })
       .from(sheetRates)
       .innerJoin(sheetStock, eq(sheetStock.id, sheetRates.sheetStockId))
@@ -43,7 +43,7 @@ export async function loadCatalog(tx: Queryable = db()) {
         ),
       )
       .orderBy(asc(materials.sortOrder), asc(materials.id), asc(sheetStock.thicknessIn)),
-    tx
+    db()
       .select({ stock: tubeStock, material: materials, rate: tubeRates })
       .from(tubeRates)
       .innerJoin(tubeStock, eq(tubeStock.id, tubeRates.tubeStockId))
@@ -63,7 +63,7 @@ export async function loadCatalog(tx: Queryable = db()) {
         asc(tubeStock.heightIn),
         asc(tubeStock.wallIn),
       ),
-    tx
+    db()
       .select({ service: services, rate: serviceRates })
       .from(serviceRates)
       .innerJoin(services, eq(services.id, serviceRates.serviceId))
