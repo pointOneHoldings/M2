@@ -32,8 +32,9 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 
 - **A readable file never returns an error.** If it opens but can't be cut, return `ok` with `kind: "unsupported"` and at least one `blocking` warning saying why. Set `flatSizeIn`, `thicknessIn`, `areaSqIn`, `cutLengthIn`, `cutStarts` and `tube` to null, never zero, so nothing can be priced by accident. The customer gets a custom quote.
 - **Never guess quietly.** If a measurement might be wrong enough to change the price, add a `low_confidence` or more specific warning. Make it `blocking` if the part could be underpriced.
+- **The store checks each answer against these rules** (`checkKind` in `src/contracts/cad.ts`), which a JSON Schema can't fully express, and rejects one that breaks them.
 - **The reader doesn't know shop limits.** Maximum sizes, smallest holes, bend tooling and available materials are settings in the store. Report the geometry only.
-- **Units:** `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
+- **Units:** report the units the file really uses, such as `cm`, in `units.used`. Use `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
 - **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
 - **Bent parts:** if `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.

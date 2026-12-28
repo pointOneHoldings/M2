@@ -108,6 +108,8 @@ export const rateCards = pgTable(
   {
     id: id(),
     note: text("note").notNull().default(""),
+    /** Made-up numbers, still waiting for real ones. The admin warns while this is set. */
+    placeholder: boolean("placeholder").notNull().default(false),
     /** The card in force is the latest one whose time has come. Null is a draft. */
     activeFrom: time("active_from"),
     /** Share of the selling price: 0.3 means a $10 cost sells for $14.29. */
@@ -117,6 +119,8 @@ export const rateCards = pgTable(
     minOrderCents: cents("min_order_cents").notNull(),
     /** Orders at or above this wait for an admin before production. */
     reviewOrderCents: cents("review_order_cents"),
+    /** Quantities the configurator shows prices for. Include the ones that start a discount. */
+    quantityBreaks: json<number[]>("quantity_breaks").notNull().default([1, 2, 10, 50, 100, 1000]),
     quantityDiscounts: json<QuantityDiscount[]>("quantity_discounts").notNull().default([]),
     productionDays: integer("production_days").notNull(),
     quoteValidDays: integer("quote_valid_days").notNull().default(30),
@@ -157,13 +161,22 @@ export const sheetRates = pgTable(
     minLengthIn: inches("min_length_in").notNull(),
     minWidthIn: inches("min_width_in").notNull(),
     minHoleIn: inches("min_hole_in").notNull(),
+    /** Bend limits. All set when `bendEach` is. */
     maxBendLengthIn: inches("max_bend_length_in"),
+    /** Degrees from flat, so 90 is an L and 180 a fold. */
+    maxBendAngleDeg: numeric("max_bend_angle_deg", { precision: 5, scale: 2, mode: "number" }),
+    /** Largest inside radius. Anything rounder is rolled, not bent. */
+    maxBendRadiusIn: inches("max_bend_radius_in"),
   },
   (t) => [
     primaryKey({ columns: [t.rateCardId, t.sheetStockId] }),
     check(
       "sheet_rates_not_negative",
       sql`${t.materialPerSqFt} >= 0 and ${t.cutPerIn} >= 0 and ${t.cutStart} >= 0 and ${t.setup} >= 0 and ${t.bendSetup} >= 0 and coalesce(${t.bendEach}, 0) >= 0`,
+    ),
+    check(
+      "sheet_rates_bend_limits",
+      sql`${t.bendEach} is null or num_nulls(${t.maxBendLengthIn}, ${t.maxBendAngleDeg}, ${t.maxBendRadiusIn}) = 0`,
     ),
     check(
       "sheet_rates_size_order",

@@ -13,7 +13,6 @@ import {
   tubeRates,
   tubeStock,
   user,
-  type Queryable,
 } from "@/db";
 import { getActiveRateCard } from "@/features/pricing";
 import { show } from "../numbers";
@@ -38,7 +37,7 @@ function draftRow<F extends FieldSet>(
   return { offered: rate !== null, values };
 }
 
-/** The editor filled in from a card, or empty. Lists everything that is switched on. */
+/** The editor filled in from a card, or empty. Lists hidden items too, so their rates stay current. */
 export async function getEditorData(cardId: string | null): Promise<EditorData | null> {
   const [card] = cardId
     ? await db().select().from(rateCards).where(eq(rateCards.id, cardId))
@@ -56,7 +55,6 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
         sheetRates,
         sql`${sheetRates.sheetStockId} = ${sheetStock.id} and ${sheetRates.rateCardId} = ${id}`,
       )
-      .where(sql`${sheetStock.active} and ${materials.active}`)
       .orderBy(asc(materials.sortOrder), asc(materials.id), asc(sheetStock.thicknessIn)),
     db()
       .select({ stock: tubeStock, material: materials, rate: tubeRates })
@@ -66,7 +64,6 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
         tubeRates,
         sql`${tubeRates.tubeStockId} = ${tubeStock.id} and ${tubeRates.rateCardId} = ${id}`,
       )
-      .where(sql`${tubeStock.active} and ${materials.active}`)
       .orderBy(
         asc(materials.sortOrder),
         asc(materials.id),
@@ -82,7 +79,6 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
         serviceRates,
         sql`${serviceRates.serviceId} = ${services.id} and ${serviceRates.rateCardId} = ${id}`,
       )
-      .where(eq(services.active, true))
       .orderBy(asc(services.sortOrder), asc(services.id)),
     db()
       .select()
@@ -95,9 +91,13 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
     stock,
     material,
   }: {
-    stock: { id: string; label: string };
-    material: { name: string; grade: string };
-  }) => ({ id: stock.id, group: `${material.name} ${material.grade}`, label: stock.label });
+    stock: { id: string; label: string; active: boolean };
+    material: { name: string; grade: string; active: boolean };
+  }) => ({
+    id: stock.id,
+    group: `${material.name} ${material.grade}`,
+    label: stock.label + (stock.active && material.active ? "" : " (hidden)"),
+  });
 
   return {
     sheets: sheets.map(stockRow),
@@ -105,10 +105,12 @@ export async function getEditorData(cardId: string | null): Promise<EditorData |
     services: serviceRows.map(({ service }) => ({
       id: service.id,
       group: "Services and finishes",
-      label: service.name,
+      label: service.name + (service.active ? "" : " (hidden)"),
     })),
     draft: {
       note: "",
+      placeholder: card?.placeholder ?? false,
+      breaks: (card?.quantityBreaks ?? [1, 2, 10, 50, 100, 1000]).join(", "),
       margin: show(card ? card.margin * 100 : null),
       waste: show(card ? (card.wasteFactor - 1) * 100 : null),
       minOrder: show(card ? card.minOrderCents / 100 : null),
@@ -185,6 +187,11 @@ export async function saveRateCard(
       .insert(rateCards)
       .values({
         note: rates.note,
+        placeholder: rates.placeholder,
+        // Every discount shows, or a customer could miss it.
+        quantityBreaks: [
+          ...new Set([...rates.breaks, ...rates.discounts.map(({ minQuantity }) => minQuantity)]),
+        ].sort((a, b) => a - b),
         activeFrom: new Date(),
         margin: rates.margin,
         wasteFactor: 1 + rates.waste,
@@ -198,26 +205,22 @@ export async function saveRateCard(
       .returning({ id: rateCards.id });
     const rateCardId = card.id;
 
-    const previous = active
-      ? await ratesOf(active.id, tx)
-      : { sheets: [], tubes: [], services: [] };
-    const sheets = [
-      ...offered(rates.sheets).map(([sheetStockId, row]) => ({
-        ...row,
-        bendSetup: row.bendSetup ?? 0,
-        sheetStockId,
-        rateCardId,
-      })),
-      ...carryOver(previous.sheets, (row) => row.sheetStockId, rates.sheets, rateCardId),
-    ];
-    const tubes = [
-      ...offered(rates.tubes).map(([tubeStockId, row]) => ({ ...row, tubeStockId, rateCardId })),
-      ...carryOver(previous.tubes, (row) => row.tubeStockId, rates.tubes, rateCardId),
-    ];
-    const serviceRows = [
-      ...offered(rates.services).map(([serviceId, row]) => ({ ...row, serviceId, rateCardId })),
-      ...carryOver(previous.services, (row) => row.serviceId, rates.services, rateCardId),
-    ];
+    const sheets = offered(rates.sheets).map(([sheetStockId, row]) => ({
+      ...row,
+      bendSetup: row.bendSetup ?? 0,
+      sheetStockId,
+      rateCardId,
+    }));
+    const tubes = offered(rates.tubes).map(([tubeStockId, row]) => ({
+      ...row,
+      tubeStockId,
+      rateCardId,
+    }));
+    const serviceRows = offered(rates.services).map(([serviceId, row]) => ({
+      ...row,
+      serviceId,
+      rateCardId,
+    }));
     if (sheets.length > 0) await tx.insert(sheetRates).values(sheets);
     if (tubes.length > 0) await tx.insert(tubeRates).values(tubes);
     if (serviceRows.length > 0) await tx.insert(serviceRates).values(serviceRows);
@@ -235,22 +238,3 @@ export async function saveRateCard(
     return { cardId: rateCardId };
   });
 }
-
-async function ratesOf(cardId: string, tx: Queryable) {
-  return {
-    sheets: await tx.select().from(sheetRates).where(eq(sheetRates.rateCardId, cardId)),
-    tubes: await tx.select().from(tubeRates).where(eq(tubeRates.rateCardId, cardId)),
-    services: await tx.select().from(serviceRates).where(eq(serviceRates.rateCardId, cardId)),
-  };
-}
-
-/** Rates for anything the editor didn't show, because it's switched off, come along unchanged. */
-const carryOver = <T extends { rateCardId: string }>(
-  previous: T[],
-  idOf: (row: T) => string,
-  edited: Record<string, unknown>,
-  rateCardId: string,
-) =>
-  previous
-    .filter((row) => !Object.hasOwn(edited, idOf(row)))
-    .map((row) => ({ ...row, rateCardId }));

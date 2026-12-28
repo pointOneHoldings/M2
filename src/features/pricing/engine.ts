@@ -1,12 +1,12 @@
 /** The price of a part. Pure functions, so the same inputs always give the same price. */
 import type { PartAnalysis } from "@/contracts/cad";
 import type { PartConfiguration } from "@/contracts/configuration";
-import {
-  QUANTITY_BREAKS,
-  type ConfigurationIssue,
-  type CostBreakdown,
-  type CostLine,
-  type PriceBreak,
+import type {
+  ConfigurationIssue,
+  CostBreakdown,
+  CostLine,
+  PartShipping,
+  PriceBreak,
 } from "@/contracts/pricing";
 import type { QuantityDiscount } from "@/db/schema/catalog";
 import type { Catalog, ServiceOffer, StockOffer } from "./catalog";
@@ -99,15 +99,49 @@ function priceFor(
   return { unitPriceCents: sellingPriceCents(unitCost, margin, quantityDiscount), breakdown };
 }
 
-const stockIdOf = (configuration: PartConfiguration) =>
-  configuration.process === "sheet" ? configuration.sheetStockId : configuration.tubeStockId;
+/** The offers a configuration names. Undefined stock means it isn't offered. */
+function choose(analysis: PartAnalysis, configuration: PartConfiguration, catalog: Catalog) {
+  const stockId =
+    configuration.process === "sheet" ? configuration.sheetStockId : configuration.tubeStockId;
+  const offers = offersFor(analysis, catalog);
+  return {
+    stockId,
+    offers,
+    offer: offers.find(({ stock }) => stock.id === stockId),
+    services: catalog.services.filter(({ service }) =>
+      configuration.services.some(({ serviceId }) => serviceId === service.id),
+    ),
+  };
+}
 
-const selectedServices = (configuration: PartConfiguration, catalog: Catalog) =>
-  catalog.services.filter(({ service }) =>
-    configuration.services.some(({ serviceId }) => serviceId === service.id),
-  );
+/** One part's weight and size. Uses the stock's thickness, which a DXF doesn't give. */
+export function shippingOf(analysis: PartAnalysis, offer: StockOffer): PartShipping {
+  const [length, width, height] = analysis.sizeIn;
+  let volume: number;
+  let unitSizeIn = analysis.sizeIn;
+  if (offer.process === "sheet") {
+    volume = analysis.areaSqIn! * offer.stock.thicknessIn;
+    const size = [length, width, Math.max(height, offer.stock.thicknessIn)];
+    unitSizeIn = size.sort((a, b) => b - a) as PartShipping["unitSizeIn"];
+  } else {
+    // The whole length of tube, before holes, so the weight is never too low.
+    const { profile, widthIn, heightIn, wallIn } = offer.stock;
+    const inner = (side: number) => side - 2 * wallIn;
+    const section =
+      profile === "round"
+        ? (Math.PI / 4) * (widthIn ** 2 - inner(widthIn) ** 2)
+        : widthIn * heightIn - inner(widthIn) * inner(heightIn);
+    volume = section * analysis.tube!.lengthIn;
+  }
+  // The database keeps four decimals and refuses a weight of zero.
+  const unitWeightLb = Math.ceil(volume * offer.material.densityLbPerCuIn * 10_000) / 10_000;
+  return { unitWeightLb, unitSizeIn };
+}
 
-/** The price if there were no limits. Null when something it needs isn't known. */
+/**
+ * Cost, price and shipping if there were no limits. Null when something isn't known. The
+ * price alone is null when it would be below cost.
+ */
 export function estimate(
   analysis: PartAnalysis,
   configuration: PartConfiguration,
@@ -115,25 +149,25 @@ export function estimate(
   catalog: Catalog,
 ) {
   if (checkPart(analysis).length > 0) return null;
-  const offer = offersFor(analysis, catalog).find(
-    ({ stock }) => stock.id === stockIdOf(configuration),
-  );
-  const services = selectedServices(configuration, catalog);
+  const { offer, services } = choose(analysis, configuration, catalog);
   if (!offer || services.length < configuration.services.length) return null;
-  if (analysis.kind === "bent" && offer.process === "sheet" && offer.rate.bendEach === null)
-    return null;
-  return priceFor(analysis, offer, services, quantity, catalog.card);
+  const cantBend = offer.process === "sheet" && offer.rate.bendEach === null;
+  if (analysis.kind === "bent" && cantBend) return null;
+  return {
+    ...priceFor(analysis, offer, services, quantity, catalog.card),
+    ...shippingOf(analysis, offer),
+  };
 }
 
 export type Evaluation =
-  | {
+  | ({
       status: "priced";
       unitPriceCents: number;
       totalCents: number;
       breaks: PriceBreak[];
       productionDays: number;
       breakdown: CostBreakdown;
-    }
+    } & PartShipping)
   | { status: "unavailable"; issues: ConfigurationIssue[] };
 
 const unavailable = (...issues: ConfigurationIssue[]): Evaluation => ({
@@ -161,10 +195,8 @@ export function evaluate(
     });
   }
 
-  const stockId = stockIdOf(configuration);
-  const offers = offersFor(analysis, catalog);
-  const offer = offers.find(({ stock }) => stock.id === stockId);
-  const { issuesByStockId, notOffered } = checkStock(analysis, offers);
+  const { stockId, offers, offer, services } = choose(analysis, configuration, catalog);
+  const { issuesByStockId, notOffered } = checkStock(analysis, offers, configuration);
   const issues = [
     ...(issuesByStockId.get(stockId) ?? [notOffered]),
     ...checkBends(analysis, configuration),
@@ -172,14 +204,13 @@ export function evaluate(
   ];
   if (!offer || issues.length > 0) return unavailable(...issues);
 
-  const services = selectedServices(configuration, catalog);
   const priceAt = (count: number) => priceFor(analysis, offer, services, count, catalog.card);
 
   const { unitPriceCents, breakdown } = priceAt(quantity);
   if (unitPriceCents === null || unitPriceCents > MAX_UNIT_CENTS) {
     return unavailable({
       code: "below_cost",
-      message: "This quantity needs a quote from our team.",
+      message: "This part needs a quote from our team.",
       resolution: "custom_quote",
     });
   }
@@ -187,7 +218,7 @@ export function evaluate(
     status: "priced",
     unitPriceCents,
     totalCents: unitPriceCents * quantity,
-    breaks: QUANTITY_BREAKS.flatMap((count) => {
+    breaks: catalog.card.quantityBreaks.flatMap((count) => {
       const price = priceAt(count).unitPriceCents;
       return price === null ? [] : [{ quantity: count, unitPriceCents: price }];
     }),
@@ -196,5 +227,6 @@ export function evaluate(
       catalog.card.productionDays,
     ),
     breakdown,
+    ...shippingOf(analysis, offer),
   };
 }

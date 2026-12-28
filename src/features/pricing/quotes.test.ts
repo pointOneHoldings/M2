@@ -2,13 +2,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { partAnalysisSchema } from "@/contracts/cad";
 import type { PartConfiguration } from "@/contracts/configuration";
-import { db, files, parts, quotes, rateCards, sheetRates, sheetStock, user } from "@/db";
+import { db, files, parts, quoteCosts, quotes, rateCards, sheetRates, sheetStock, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { emptyDatabase } from "../../../tests/empty-database";
 import { getPartOptions, priceConfiguration, saveQuote } from ".";
 
 const ownerId = "owner";
+const measuredAt = new Date("2026-01-02T03:04:05.678Z");
 let partId: string;
 let unmeasuredId: string;
 let configuration: PartConfiguration;
@@ -35,7 +36,7 @@ beforeAll(async () => {
       .returning();
     return part.id;
   };
-  partId = await addPart({ status: "ready", analysis: partAnalysisSchema.parse(flat.analysis) });
+  partId = await addPart({ status: "ready", analysis: partAnalysisSchema.parse(flat.analysis), analyzedAt: measuredAt });
   unmeasuredId = await addPart({ status: "analyzing" });
   const [stock] = await db().select().from(sheetStock).where(eq(sheetStock.thicknessIn, 0.25));
   configuration = { process: "sheet", sheetStockId: stock.id, bends: null, services: [] };
@@ -53,14 +54,18 @@ test("shows a price without costs, and saves the same one", async () => {
     "status",
     "totalCents",
     "unitPriceCents",
+    "unitSizeIn",
+    "unitWeightLb",
   ]);
 
   const saved = await saveQuote(input);
   if (!("quote" in saved)) throw new Error("Expected a quote");
   expect(saved.quote.unitPriceCents).toBe(price.unitPriceCents);
-  expect(saved.quote).not.toHaveProperty("costBreakdown");
+  expect(JSON.stringify(saved.quote)).not.toMatch(/margin|unitCost/);
   const [row] = await db().select().from(quotes).where(eq(quotes.id, saved.quote.id));
-  expect(row.costBreakdown?.margin).toBe(0.3);
+  expect(row.analysis).toEqual(partAnalysisSchema.parse(flat.analysis));
+  const [costs] = await db().select().from(quoteCosts).where(eq(quoteCosts.quoteId, row.id));
+  expect(costs.breakdown.margin).toBe(0.3);
   expect(row.rateCardId).not.toBeNull();
 });
 
@@ -84,6 +89,15 @@ test("bad quantities are refused", async () => {
       priceConfiguration({ partId, ownerId, configuration, quantity }),
     ).rejects.toThrow();
   }
+});
+
+test("a price for measurements the customer never saw is refused", async () => {
+  const input = { partId, ownerId, configuration, quantity: 1 };
+  const current = { ...input, measuredAt: measuredAt.toISOString() };
+  expect(await priceConfiguration(current)).toMatchObject({ status: "priced" });
+  const stale = { ...input, measuredAt: new Date(0).toISOString() };
+  expect(await priceConfiguration(stale)).toMatchObject({ issues: [{ code: "not_analyzed" }] });
+  expect(await saveQuote(stale)).toMatchObject({ issues: [{ code: "not_analyzed" }] });
 });
 
 test("options list what is offered, with no rates", async () => {

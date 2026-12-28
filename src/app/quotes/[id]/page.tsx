@@ -1,22 +1,36 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Card } from "@/components/ui";
 import { day, money } from "@/features/admin/numbers";
 import { getMyRequest } from "@/features/custom-quotes/store";
-import { getCurrentUser, requireAccount } from "@/server/session";
+import { getCurrentUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Your custom quote" };
 
 export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const user = (await getCurrentUser()) ?? (await requireAccount(`/quotes/${id}`));
-  const request = await getMyRequest(id, user.id);
+  const user = await getCurrentUser();
+  const request = user && (await getMyRequest(id, user.id));
+  // Says nothing about whether the request exists.
   if (!request) {
-    // A guest may have sent it from an account, so give them the chance to sign in.
-    if (user.isGuest) await requireAccount(`/quotes/${id}`);
-    notFound();
+    return (
+      <Card className="max-w-2xl">
+        <h1 className="text-2xl font-semibold tracking-tight">We can’t show this quote here</h1>
+        <p className="mt-4">
+          Open the link in the browser you sent the request from. If you sent it from an account,{" "}
+          <Link
+            href={`/sign-in?next=${encodeURIComponent(`/quotes/${id}`)}`}
+            className="text-accent underline"
+          >
+            sign in to that account
+          </Link>
+          .
+        </p>
+      </Card>
+    );
   }
   const { quote } = request;
   return (
@@ -32,25 +46,13 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
             <dt className="text-muted">Quantity</dt>
             <dd>{quote.quantity}</dd>
             <dt className="text-muted">Total</dt>
-            <dd>{money(quote.totalCents)}, before shipping and tax</dd>
-            <dt className="text-muted">Material</dt>
-            <dd>{quote.chosen.material}</dd>
-            {quote.chosen.services.length > 0 && (
-              <>
-                <dt className="text-muted">Included</dt>
-                <dd>{quote.chosen.services.join(", ")}</dd>
-              </>
-            )}
-            {quote.configuration.process === "sheet" && quote.configuration.bends && (
-              <>
-                <dt className="text-muted">Bends</dt>
-                <dd>
-                  {quote.configuration.bends
-                    .map(({ angleDeg, direction }) => `${angleDeg}° ${direction}`)
-                    .join(", ")}
-                </dd>
-              </>
-            )}
+            <dd>{money(quote.totalCents)}, before shipping and any tax</dd>
+            <dt className="text-muted">Shipping</dt>
+            <dd>
+              {quote.shippingCents === null ? "Added at checkout" : money(quote.shippingCents)}
+            </dd>
+            <dt className="text-muted">Included</dt>
+            <dd className="whitespace-pre-wrap">{quote.included}</dd>
             <dt className="text-muted">Made in</dt>
             <dd>
               {quote.productionDays} business {quote.productionDays === 1 ? "day" : "days"}, then
@@ -59,6 +61,7 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
             <dt className="text-muted">Price valid until</dt>
             <dd>{day(quote.expiresAt)}</dd>
           </dl>
+          {request.reply && <p className="mt-6 text-sm whitespace-pre-wrap">{request.reply}</p>}
           {quote.expired && (
             <p className="mt-6 text-sm">
               This price has expired. Reply to our email and we’ll price it again.
@@ -66,9 +69,10 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
           )}
         </>
       ) : request.status === "declined" ? (
-        <p className="mt-4">
-          We can’t make this part. We emailed the reason to {request.contactEmail}.
-        </p>
+        <>
+          <p className="mt-4">We can’t make this part.</p>
+          <p className="mt-4 text-sm whitespace-pre-wrap">{request.reply}</p>
+        </>
       ) : (
         <>
           <p className="mt-4">

@@ -80,7 +80,10 @@ test("change rates, then answer a custom quote", async ({ page, browser }) => {
 
   await page.goto("/admin/quotes");
   await page.getByRole("link", { name: /Odd bracket/ }).click();
-  await page.getByLabel("Material").selectOption({ label: "Mild steel A36, 1/4 in" });
+  await page.getByLabel("What the price includes").fill("Titanium grade 5, 1/4 in");
+  await page.getByLabel("Weight (lb)").fill("2.5");
+  for (const side of ["Length", "Width", "Height"])
+    await page.getByLabel(`${side} (in)`).fill("4");
   await page.getByLabel("Price for one part").fill("25");
   await page.getByRole("button", { name: "Send price" }).click();
   await expect(page.getByText("$25.00 each, $100.00 for 4?")).toBeVisible();
@@ -89,6 +92,6 @@ test("change rates, then answer a custom quote", async ({ page, browser }) => {
 
   expect(await emailTo(email, "Your price for Odd bracket")).toContain(`/quotes/${request.id}`);
   await customer.reload();
-  await expect(customer.getByText("$100.00, before shipping and tax")).toBeVisible();
+  await expect(customer.getByText("$100.00, before shipping and any tax")).toBeVisible();
   expect((await customer.goto(`/admin/quotes/${request.id}`))?.status()).toBe(404);
 });

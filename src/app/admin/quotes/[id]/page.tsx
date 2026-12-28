@@ -3,19 +3,26 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Card } from "@/components/ui";
 import type { PartAnalysis } from "@/contracts/cad";
+import type { PartConfiguration } from "@/contracts/configuration";
 import { ActionForm } from "@/features/admin/action-form";
 import { Badge, PageTitle, TextArea } from "@/features/admin/fields";
 import { day, money, show } from "@/features/admin/numbers";
 import { saveRequestNote } from "@/features/custom-quotes/actions";
-import { AnswerForm, DeclineForm, type BendRow } from "@/features/custom-quotes/answer-form";
-import { getRequest, listChoices, STATUS_LABELS } from "@/features/custom-quotes/store";
+import { AnswerForm, DeclineForm, type AnswerDefaults } from "@/features/custom-quotes/answer-form";
+import { getRequest, STATUS_LABELS, versionOf } from "@/features/custom-quotes/store";
 import { estimatePrice, getActiveRateCard } from "@/features/pricing";
 import { downloadUrl } from "@/server/files";
 import { requireAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Custom quote" };
 
-const UNITS = { in: "Inches", mm: "Millimeters" };
+const UNITS = {
+  in: "Inches",
+  ft: "Feet",
+  mm: "Millimeters",
+  cm: "Centimeters",
+  m: "Meters",
+};
 const UNIT_SOURCES = {
   file: ", from the file",
   override: ", set by the customer",
@@ -42,36 +49,65 @@ function measurements(analysis: PartAnalysis): [string, string][] {
   return rows.filter((row): row is [string, string] => row[1] !== false);
 }
 
+/** One line for each bend, with a gap to fill in where nobody gave the angle. */
+function bendLines(analysis: PartAnalysis | null, configuration: PartConfiguration | null) {
+  const chosen = configuration?.process === "sheet" ? configuration.bends : null;
+  return (analysis?.bends ?? []).map((bend, index) => {
+    const angle = bend.angleDeg ?? chosen?.[index]?.angleDeg;
+    const direction = bend.direction ?? chosen?.[index]?.direction;
+    return `Bend ${index + 1}: ${angle ? show(angle) : "___"}° ${direction ?? "___ (up or down)"}`;
+  });
+}
+
 export default async function CustomQuotePage({ params }: PageProps<"/admin/quotes/[id]">) {
   await requireAdmin();
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [found, choices, card] = await Promise.all([
-    getRequest(id),
-    listChoices(),
-    getActiveRateCard(),
-  ]);
+  const [found, card] = await Promise.all([getRequest(id), getActiveRateCard()]);
   if (!found) notFound();
   const { request, part, quote, chosen, sourceFile, drawing } = found;
-  const { analysis } = part;
+  const analysis = part.status === "ready" ? part.analysis : null;
   const [fileUrl, drawingUrl] = await Promise.all([
     sourceFile && downloadUrl(sourceFile),
     drawing && downloadUrl(drawing),
   ]);
 
-  // The latest answer wins over the request, so sending a new price starts from the old one.
-  const configuration = quote?.configuration ?? request.configuration;
-  const chosenBends = configuration?.process === "sheet" ? configuration.bends : null;
-  const bends: BendRow[] = (analysis?.bends ?? []).map((bend, index) => ({
-    label: `Bend ${index + 1}, ${show(bend.lengthIn)} in long`,
-    angleDeg: chosenBends?.[index]?.angleDeg ?? bend.angleDeg,
-    direction: chosenBends?.[index]?.direction ?? bend.direction,
-  }));
-
   const estimate =
-    analysis && configuration
-      ? await estimatePrice(analysis, configuration, quote?.quantity ?? request.quantity)
+    analysis && request.configuration
+      ? await estimatePrice(analysis, request.configuration, request.quantity)
       : null;
+
+  // The latest answer wins over the request, so sending a new price starts from the old one.
+  const [length, width, height] = quote?.unitSizeIn ??
+    estimate?.unitSizeIn ??
+    analysis?.sizeIn ?? [null, null, null];
+  const defaults: AnswerDefaults = {
+    description:
+      quote?.configuration.process === "custom"
+        ? quote.configuration.description
+        : [
+            chosen?.material,
+            ...bendLines(analysis, request.configuration),
+            ...(chosen?.services ?? []),
+          ]
+            .filter(Boolean)
+            .join("\n"),
+    unitPrice: show(quote ? quote.unitPriceCents / 100 : null),
+    quantity: show(quote?.quantity ?? request.quantity),
+    shipping: show(quote && quote.shippingCents !== null ? quote.shippingCents / 100 : null),
+    unitWeightLb: show(quote?.unitWeightLb ?? estimate?.unitWeightLb ?? null),
+    length: show(length || null),
+    width: show(width || null),
+    height: show(height || null),
+    productionDays: show(quote?.productionDays ?? card?.productionDays ?? null),
+    validDays: show(card?.quoteValidDays ?? 30),
+    reply: quote ? request.reply : "",
+  };
+  const target = {
+    requestId: id,
+    contactEmail: request.contactEmail,
+    seen: versionOf(request, part),
+  };
 
   return (
     <>
@@ -119,6 +155,7 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
                 className="mb-4 max-h-72 w-full"
               />
             )}
+            {part.error && <p className="text-sm">{part.error.message}</p>}
             {analysis && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
                 {measurements(analysis).map(([name, value]) => (
@@ -159,6 +196,12 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
           </Card>
         </div>
         <div className="space-y-6">
+          {request.status === "declined" && (
+            <Card>
+              <h2 className="mb-2 text-lg font-semibold">Declined</h2>
+              <p className="text-sm whitespace-pre-wrap">“{request.reply}”</p>
+            </Card>
+          )}
           {quote && (
             <Card>
               <h2 className="mb-2 text-lg font-semibold">Price sent</h2>
@@ -166,41 +209,40 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
                 {money(quote.unitPriceCents)} each for {quote.quantity}, {money(quote.totalCents)}{" "}
                 in total. Valid until {day(quote.expiresAt)}.
               </p>
+              {request.reply && (
+                <p className="mt-2 text-sm whitespace-pre-wrap">“{request.reply}”</p>
+              )}
             </Card>
           )}
           <Card>
             <h2 className="mb-4 text-lg font-semibold">
               {quote ? "Send a new price" : "Send a price"}
             </h2>
-            {estimate && (
-              <p className="mb-5 text-sm">
-                At today’s rates, ignoring size limits, each part costs {money(estimate.costCents)}{" "}
-                and would sell for {money(estimate.unitPriceCents)} at a quantity of{" "}
-                {estimate.quantity}.
-              </p>
-            )}
-            {part.status === "ready" && part.analyzedAt ? (
-              <AnswerForm
-                requestId={id}
-                contactEmail={request.contactEmail}
-                analyzedAt={part.analyzedAt.toISOString()}
-                configuration={configuration}
-                quantity={quote?.quantity ?? request.quantity}
-                productionDays={quote?.productionDays ?? card?.productionDays ?? 5}
-                validDays={card?.quoteValidDays ?? 30}
-                bends={bends}
-                choices={choices}
-              />
+            <p className="mb-5 text-sm">
+              {estimate ? (
+                <>
+                  Today’s rates for what they chose, ignoring limits: {money(estimate.costCents)}{" "}
+                  cost each at a quantity of {estimate.quantity}
+                  {estimate.unitPriceCents !== null &&
+                    `, which normally sells for ${money(estimate.unitPriceCents)}`}
+                  .
+                </>
+              ) : (
+                "There’s no suggested price, because the part wasn’t fully measured or they didn’t choose a material you have rates for."
+              )}
+            </p>
+            {part.status === "ready" || part.status === "failed" ? (
+              <AnswerForm key={target.seen} {...target} defaults={defaults} />
             ) : (
               <p className="text-sm text-muted">
-                This part is being measured again. Reload the page in a minute.
+                This part is being measured. Reload the page in a minute.
               </p>
             )}
           </Card>
           {(request.status === "new" || request.status === "in_review") && (
             <Card>
               <h2 className="mb-4 text-lg font-semibold">Or decline</h2>
-              <DeclineForm requestId={id} contactEmail={request.contactEmail} />
+              <DeclineForm {...target} />
             </Card>
           )}
         </div>

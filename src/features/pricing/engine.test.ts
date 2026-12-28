@@ -6,6 +6,7 @@ import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json"
 import tube from "../../../contracts/cad-reader/examples/response.tube-step.json";
 import unsupported from "../../../contracts/cad-reader/examples/response.unsupported-step.json";
 import type { Catalog, SheetOffer, TubeOffer } from "./catalog";
+import { checkStock } from "./rules";
 import { discountFor, estimate, evaluate, sellingPriceCents } from "./engine";
 
 const QUARTER = "00000000-0000-4000-8000-000000000001";
@@ -42,6 +43,8 @@ const sheet = (id: string, thicknessIn: number, rate: Partial<SheetOffer["rate"]
     minWidthIn: 0.375,
     minHoleIn: 0.125,
     maxBendLengthIn: 120,
+    maxBendAngleDeg: 135,
+    maxBendRadiusIn: 1,
     ...rate,
   },
 });
@@ -86,6 +89,8 @@ function catalog({
     card: {
       id: "card",
       note: "",
+      placeholder: false,
+      quantityBreaks: [1, 2, 10, 50, 100, 1000],
       activeFrom: new Date(),
       margin: 0.3,
       wasteFactor: 1.38,
@@ -284,6 +289,12 @@ test("bending limits", () => {
   expect(issues(read(bent), onSheet(EIGHTH), 1, only({ maxBendLengthIn: 3 }))).toEqual([
     "bend_too_long:custom_quote",
   ]);
+  expect(issues(read(bent), onSheet(EIGHTH), 1, only({ maxBendAngleDeg: 45 }))).toEqual([
+    "bend_not_available:custom_quote",
+  ]);
+  expect(issues(read(bent), onSheet(EIGHTH), 1, only({ maxBendRadiusIn: 0.1 }))).toEqual([
+    "bend_not_available:custom_quote",
+  ]);
   const open = read(bent, {
     thicknessIn: null,
     bends: [{ angleDeg: null, insideRadiusIn: null, lengthIn: 4, direction: null }],
@@ -294,6 +305,20 @@ test("bending limits", () => {
   ]);
   const bends = [{ angleDeg: 90, direction: "up" as const }];
   expect(priced(open, onSheet(EIGHTH, { bends }), 1, catalog()).status).toBe("priced");
+  // The angle the customer chooses has to be possible too.
+  const folded = [{ angleDeg: 180, direction: "up" as const }];
+  expect(issues(open, onSheet(EIGHTH, { bends: folded }), 1, catalog())).toEqual([
+    "bend_not_available:custom_quote",
+  ]);
+  // The file already says 90 up, so the customer can't ask for something else.
+  expect(priced(read(bent), onSheet(EIGHTH, { bends }), 1, catalog()).status).toBe("priced");
+  for (const other of [
+    { angleDeg: 45, direction: "up" as const },
+    { angleDeg: 90, direction: "down" as const },
+  ])
+    expect(issues(read(bent), onSheet(EIGHTH, { bends: [other] }), 1, catalog())).toEqual([
+      "bend_angle_missing:fix",
+    ]);
 });
 
 test("services have to be offered, suit the part and have a valid option", () => {
@@ -321,4 +346,26 @@ test("an estimate ignores limits, but never guesses", () => {
   expect(estimate(read(flat), onSheet(SQUARE_2), 1, catalog())).toBeNull();
   const flatOnly = catalog({ sheets: [sheet(EIGHTH, 0.12, { bendEach: null })] });
   expect(estimate(read(bent), onSheet(EIGHTH), 1, flatOnly)).toBeNull();
+});
+
+test("weight and size for shipping use the chosen thickness, and whole tube", () => {
+  const plate = priced(read(flat), onSheet(), 1, catalog());
+  expect(plate.unitSizeIn).toEqual([12, 8, 0.25]);
+  expect(plate.unitWeightLb).toBeCloseTo(93.7683 * 0.25 * 0.284, 3);
+  const post = priced(read(tube), onTube(), 1, catalog());
+  expect(post.unitSizeIn).toEqual([24, 2, 2]);
+  expect(post.unitWeightLb).toBeCloseTo((4 - 1.76 ** 2) * 24 * 0.284, 3);
+});
+
+test("one reason for the whole part when nothing fits it", () => {
+  const blocked = (analysis: PartAnalysis, sheets?: SheetOffer[]) =>
+    checkStock(analysis, sheets ?? catalog().sheets).blocked.map(({ code }) => code);
+  expect(blocked(read(flat))).toEqual([]);
+  expect(blocked(read(flat, { flatSizeIn: [200, 20] }))).toEqual(["too_large"]);
+  expect(blocked(read(bent, { thicknessIn: 1 }))).toEqual(["thickness_mismatch"]);
+  // The quarter inch sheet is the wrong thickness, so the reason is the eighth inch one's.
+  expect(
+    blocked(read(bent), [sheet(QUARTER, 0.25, {}), sheet(EIGHTH, 0.12, { bendEach: null })]),
+  ).toEqual(["bend_not_available"]);
+  expect(blocked(read(flat), [])).toEqual(["not_offered"]);
 });

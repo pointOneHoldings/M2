@@ -5,8 +5,15 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1798434752494,
+      "when": 1798435360003,
       "tag": "0000_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798435532764,
+      "tag": "0001_pricing_admin",
       "breakpoints": true
     }
   ]

@@ -52,13 +52,19 @@ test("passes on the reader's answer", async () => {
 });
 
 test.each([
-  ["breaks the contract", 200, { ...flatSample, analysis: { kind: "flat" } }],
-  ["crashes", 502, "<html>Bad gateway</html>"],
-])("a reader that %s gives an error that can be retried", async (_name, status, body) => {
+  [
+    "prices an unsupported part",
+    false,
+    200,
+    { ...flatSample, analysis: { ...flatSample.analysis, kind: "unsupported" } },
+  ],
+  ["leaves things out", false, 200, { ...flatSample, analysis: { kind: "flat" } }],
+  ["crashes", true, 502, "<html>Bad gateway</html>"],
+])("a reader that %s gives an error (try again: %s)", async (_name, retryable, status, body) => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   await reader(status, body);
   expect(await readCadFile(input)).toMatchObject({
     status: "error",
-    error: { code: "internal", retryable: true },
+    error: { code: "internal", retryable },
   });
 });

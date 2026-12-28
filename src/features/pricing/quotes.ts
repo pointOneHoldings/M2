@@ -13,7 +13,7 @@ import type {
   PriceResult,
   SavedQuote,
 } from "@/contracts/pricing";
-import { db, parts, quotes, type Queryable } from "@/db";
+import { db, parts, quoteCosts, quotes, type Queryable } from "@/db";
 import { loadCatalog, type Catalog } from "./catalog";
 import { estimate, evaluate } from "./engine";
 import { checkPart, checkServiceForPart, checkStock, offersFor, processOf } from "./rules";
@@ -23,17 +23,30 @@ export type PriceInput = {
   ownerId: string;
   configuration: PartConfiguration;
   quantity: number;
+  /** `parts.analyzedAt` as an ISO string, if the caller showed measurements to the customer. */
+  measuredAt?: string;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type PartRef = { partId: string; ownerId: string };
 
-const analysisQuery = ({ partId, ownerId }: PartRef, tx: Queryable = db()) =>
+type MeasuredPart = Pick<typeof parts.$inferSelect, "status" | "analysis" | "analyzedAt">;
+
+const partQuery = ({ partId, ownerId }: PartRef, tx: Queryable = db()) =>
   tx
-    .select({ analysis: parts.analysis })
+    .select({ status: parts.status, analysis: parts.analysis, analyzedAt: parts.analyzedAt })
     .from(parts)
-    .where(and(eq(parts.id, partId), eq(parts.ownerId, ownerId), eq(parts.status, "ready")));
+    .where(and(eq(parts.id, partId), eq(parts.ownerId, ownerId)));
+
+/** A part being measured again still holds its old analysis, which mustn't be used. */
+const analysisOf = (part?: MeasuredPart) => (part?.status === "ready" ? part.analysis : null);
+
+function notMeasured(part?: MeasuredPart) {
+  if (!part) return "We can't find this part. Please upload it again.";
+  if (part.status === "failed") return "We couldn't read this file. Please upload it again.";
+  return "We're still measuring this part.";
+}
 
 const parseInput = (input: PriceInput) => ({
   ...input,
@@ -41,11 +54,18 @@ const parseInput = (input: PriceInput) => ({
   quantity: quantitySchema.parse(input.quantity),
 });
 
+const NO_RATES: ConfigurationIssue = {
+  code: "not_offered",
+  message: "Instant prices aren't available right now.",
+  resolution: "custom_quote",
+};
+
 function price(
-  { configuration, quantity }: PriceInput,
-  analysis: PartAnalysis | null | undefined,
+  { configuration, quantity, measuredAt }: PriceInput,
+  part: MeasuredPart | undefined,
   catalog: Catalog | null,
 ) {
+  const analysis = analysisOf(part);
   const stop = (issue: ConfigurationIssue) => ({
     status: "unavailable" as const,
     issues: [issue],
@@ -53,27 +73,29 @@ function price(
   if (!analysis) {
     return stop({
       code: "not_analyzed",
-      message: "This part hasn't been measured yet.",
+      message: notMeasured(part),
       resolution: "fix",
     });
   }
-  if (!catalog) {
+  if (measuredAt !== undefined && part?.analyzedAt?.toISOString() !== measuredAt) {
     return stop({
-      code: "not_offered",
-      message: "Instant prices aren't available right now.",
-      resolution: "custom_quote",
+      code: "not_analyzed",
+      message: "This part was measured again. Reload the page to see its new size.",
+      resolution: "fix",
     });
   }
+  if (!catalog) return stop(NO_RATES);
   return evaluate(analysis, configuration, quantity, catalog);
 }
 
 /** The price to show. Nothing is saved, and nothing here says what the part costs us. */
 export async function priceConfiguration(input: PriceInput): Promise<PriceResult> {
   const parsed = parseInput(input);
-  const [[part], catalog] = await Promise.all([analysisQuery(parsed), loadCatalog()]);
-  const result = price(parsed, part?.analysis, catalog);
+  const [[part], catalog] = await Promise.all([partQuery(parsed), loadCatalog()]);
+  const result = price(parsed, part, catalog);
   if (result.status === "unavailable") return result;
   const { status, unitPriceCents, totalCents, breaks, productionDays } = result;
+  const { unitWeightLb, unitSizeIn } = result;
   return {
     status,
     quantity: parsed.quantity,
@@ -81,6 +103,8 @@ export async function priceConfiguration(input: PriceInput): Promise<PriceResult
     totalCents,
     breaks,
     productionDays,
+    unitWeightLb,
+    unitSizeIn,
   };
 }
 
@@ -92,25 +116,26 @@ export async function saveQuote(
   const catalog = await loadCatalog();
   return db().transaction(async (tx) => {
     // The lock stops the part being measured again, at another size, until the quote is saved.
-    const [part] = await analysisQuery(parsed, tx).for("share");
-    const result = price(parsed, part?.analysis, catalog);
+    const [part] = await partQuery(parsed, tx).for("share");
+    const result = price(parsed, part, catalog);
     if (result.status === "unavailable") return { issues: result.issues };
     const { card } = catalog!;
-    const { unitPriceCents, totalCents, productionDays, breakdown } = result;
+    const { unitPriceCents, totalCents, productionDays, unitWeightLb, unitSizeIn } = result;
     const [quote] = await tx
       .insert(quotes)
       .values({
         partId: parsed.partId,
         rateCardId: card.id,
         configuration: parsed.configuration,
+        analysis: part.analysis!,
         quantity: parsed.quantity,
         unitPriceCents,
         totalCents,
         productionDays,
-        costBreakdown: breakdown,
+        unitWeightLb,
+        unitSizeIn,
         expiresAt: new Date(Date.now() + card.quoteValidDays * DAY_MS),
       })
-      // Named columns: the cost breakdown must not leave the server.
       .returning({
         id: quotes.id,
         partId: quotes.partId,
@@ -119,15 +144,18 @@ export async function saveQuote(
         unitPriceCents: quotes.unitPriceCents,
         totalCents: quotes.totalCents,
         productionDays: quotes.productionDays,
+        unitWeightLb: quotes.unitWeightLb,
+        unitSizeIn: quotes.unitSizeIn,
         expiresAt: quotes.expiresAt,
       });
+    await tx.insert(quoteCosts).values({ quoteId: quote.id, breakdown: result.breakdown });
     return { quote };
   });
 }
 
 /**
- * For an admin pricing by hand: our cost and usual price for a part outside the limits. Null
- * when it wasn't measured well enough or the choices have no rate. Never show it to a customer.
+ * For an admin pricing by hand: cost, usual price, weight and size for a part outside the
+ * limits. Null when it can't be worked out. Never show it to a customer.
  */
 export async function estimatePrice(
   analysis: PartAnalysis,
@@ -135,13 +163,10 @@ export async function estimatePrice(
   quantity: number,
 ) {
   const catalog = await loadCatalog();
-  const price = catalog && estimate(analysis, configuration, quantity, catalog);
-  if (!price || price.unitPriceCents === null) return null;
-  return {
-    quantity,
-    costCents: Math.ceil(price.breakdown.unitCost * 100 - 1e-6),
-    unitPriceCents: price.unitPriceCents,
-  };
+  const result = catalog && estimate(analysis, configuration, quantity, catalog);
+  if (!result) return null;
+  const { breakdown, ...rest } = result;
+  return { ...rest, quantity, costCents: Math.ceil(breakdown.unitCost * 100 - 1e-6) };
 }
 
 /**
@@ -150,15 +175,16 @@ export async function estimatePrice(
  * priced instantly, every stock carries that reason, but can still be named in a request.
  */
 export async function getPartOptions(input: PartRef): Promise<PartOptions | null> {
-  const [[part], catalog] = await Promise.all([analysisQuery(input), loadCatalog()]);
-  if (!part?.analysis) return null;
-  const { analysis } = part;
+  const [[part], catalog] = await Promise.all([partQuery(input), loadCatalog()]);
+  const analysis = analysisOf(part);
+  if (!analysis) return null;
   const process = processOf(analysis);
-  if (!catalog) return { process, materials: [], services: [] };
+  if (!catalog) return { process, blocked: [NO_RATES], materials: [], services: [] };
 
   const offers = offersFor(analysis, catalog);
-  const [partIssue] = checkPart(analysis);
-  const issues = partIssue ? null : checkStock(analysis, offers).issuesByStockId;
+  const partIssues = checkPart(analysis);
+  const [partIssue] = partIssues;
+  const stock = partIssue ? null : checkStock(analysis, offers);
 
   const materials = new Map<string, OptionMaterial>();
   for (const offer of offers) {
@@ -168,7 +194,7 @@ export async function getPartOptions(input: PartRef): Promise<PartOptions | null
     const common = {
       id: offer.stock.id,
       label: offer.stock.label,
-      issue: partIssue ?? issues?.get(offer.stock.id)?.[0] ?? null,
+      issue: partIssue ?? stock?.issuesByStockId.get(offer.stock.id)?.[0] ?? null,
     };
     if (offer.process === "sheet") {
       const { thicknessIn } = offer.stock;
@@ -182,6 +208,7 @@ export async function getPartOptions(input: PartRef): Promise<PartOptions | null
   }
   return {
     process,
+    blocked: stock?.blocked ?? partIssues,
     materials: [...materials.values()],
     services: catalog.services.map((offer) => {
       const { id, kind, name, description, options, preselected } = offer.service;

@@ -1,4 +1,4 @@
-import { eq, like } from "drizzle-orm";
+import { eq, getTableName, like, sql } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import {
   cartItems,
@@ -15,8 +15,11 @@ import {
   verification,
 } from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { partAnalysisSchema } from "@/contracts/cad";
+import flatSample from "../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { grantAdmin } from "./admins";
 import { auth } from "./auth";
+import { guestTables } from "./guests";
 
 beforeAll(async () => {
   expect(await seedCatalog(db())).toBe(true);
@@ -65,6 +68,9 @@ async function addToCart(ownerId: string, name: string) {
       partId: part.id,
       rateCardId: card.id,
       configuration: { process: "sheet", sheetStockId: stock.id, bends: null, services: [] },
+      analysis: partAnalysisSchema.parse(flatSample.analysis),
+      unitWeightLb: 6.8,
+      unitSizeIn: [12, 8, 0.25],
       quantity: 2,
       unitPriceCents: 500,
       totalCents: 1000,
@@ -198,4 +204,14 @@ test("becoming an admin locks out whoever created the account", async () => {
   expect((await call("/reset-password", { newPassword, token })).status).toBe(200);
   const signedIn = await call("/sign-in/email", { email, password: newPassword });
   expect(signedIn.data.user.role).toBe("admin");
+});
+
+test("every table with an owner is moved when a guest signs in", async () => {
+  // Better Auth only logs a guest it couldn't delete, so a forgotten table would lose work quietly.
+  const { rows } = await db().execute<{ table_name: string }>(
+    sql`select table_name from information_schema.columns
+        where table_schema = 'public' and column_name = 'owner_id' order by table_name`,
+  );
+  const owned = rows.map((row) => row.table_name);
+  expect(owned).toEqual([...guestTables, carts].map(getTableName).sort());
 });
