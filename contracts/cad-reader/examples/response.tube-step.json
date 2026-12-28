@@ -1,0 +1,41 @@
+{
+  "contractVersion": 1,
+  "readerVersion": "0.1.0",
+  "status": "ok",
+  "durationMs": 180,
+  "analysis": {
+    "kind": "tube",
+    "units": {
+      "used": "in",
+      "source": "file"
+    },
+    "sizeIn": [
+      24,
+      2,
+      2
+    ],
+    "flatSizeIn": null,
+    "thicknessIn": null,
+    "areaSqIn": null,
+    "volumeCuIn": 21.5625,
+    "cutLengthIn": 17.6569,
+    "cutStarts": 2,
+    "holes": [],
+    "bends": [],
+    "tube": {
+      "profile": "square",
+      "widthIn": 2,
+      "heightIn": 2,
+      "wallIn": 0.125,
+      "cornerRadiusIn": 0,
+      "lengthIn": 24,
+      "angledEnds": 1
+    },
+    "previews": {
+      "glb": true,
+      "svg": false,
+      "nominalThicknessIn": null
+    },
+    "warnings": []
+  }
+}

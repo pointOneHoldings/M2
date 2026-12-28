@@ -1,0 +1,519 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "readerVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Changes whenever measurements could change"
+        },
+        "status": {
+          "type": "string",
+          "const": "ok"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "analysis": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "flat",
+                "bent",
+                "tube",
+                "unsupported"
+              ]
+            },
+            "units": {
+              "type": "object",
+              "properties": {
+                "used": {
+                  "type": "string",
+                  "enum": [
+                    "in",
+                    "ft",
+                    "mm",
+                    "cm",
+                    "m"
+                  ],
+                  "description": "The units the file was read in. Customers can only correct them to in or mm."
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "override",
+                    "assumed"
+                  ],
+                  "description": "assumed: the file didn't say, so ask the customer to confirm the size"
+                }
+              },
+              "required": [
+                "used",
+                "source"
+              ]
+            },
+            "sizeIn": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Finished part's overall size, largest first. The last value is 0 for a DXF."
+            },
+            "flatSizeIn": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smallest rectangle around the unfolded part, longest side first. null for tube, or when a bent part can't be unfolded."
+            },
+            "thicknessIn": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sheet thickness. null for a DXF and for tube."
+            },
+            "areaSqIn": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Net area of one unfolded face, holes removed. null for tube."
+            },
+            "volumeCuIn": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "null for a DXF"
+            },
+            "cutLengthIn": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Total laser path for one part, outline and holes. null when unsupported."
+            },
+            "cutStarts": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pierces: one per closed contour. null when unsupported."
+            },
+            "holes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "shape": {
+                    "type": "string",
+                    "enum": [
+                      "round",
+                      "slot",
+                      "other"
+                    ]
+                  },
+                  "minWidthIn": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Diameter, slot width, or narrowest width"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "shape",
+                  "minWidthIn",
+                  "count"
+                ]
+              },
+              "description": "Cutouts grouped by shape and width"
+            },
+            "bends": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "angleDeg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 180
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "How far the metal turns from flat: an L bracket is 90, a slight kink is 10. null for DXF bend lines without an angle, which the customer then picks."
+                  },
+                  "insideRadiusIn": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "null when unknown, as with DXF bend lines"
+                  },
+                  "lengthIn": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Length along the bend line"
+                  },
+                  "direction": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "up",
+                          "down"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "angleDeg",
+                  "insideRadiusIn",
+                  "lengthIn",
+                  "direction"
+                ]
+              },
+              "description": "One entry per bend. Empty unless kind is bent."
+            },
+            "tube": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "profile": {
+                      "type": "string",
+                      "enum": [
+                        "round",
+                        "square",
+                        "rect"
+                      ]
+                    },
+                    "widthIn": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Outside width, the larger side. Diameter when round."
+                    },
+                    "heightIn": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Outside height. Equals widthIn when round or square."
+                    },
+                    "wallIn": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "cornerRadiusIn": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Outside corner radius. null when round."
+                    },
+                    "lengthIn": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Overall length along the axis, tip to tip"
+                    },
+                    "angledEnds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2,
+                      "description": "Ends not cut square to the axis"
+                    }
+                  },
+                  "required": [
+                    "profile",
+                    "widthIn",
+                    "heightIn",
+                    "wallIn",
+                    "cornerRadiusIn",
+                    "lengthIn",
+                    "angledEnds"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Set only when kind is tube"
+            },
+            "previews": {
+              "type": "object",
+              "properties": {
+                "glb": {
+                  "type": "boolean",
+                  "description": "true once the GLB was uploaded"
+                },
+                "svg": {
+                  "type": "boolean",
+                  "description": "true once the SVG was uploaded"
+                },
+                "nominalThicknessIn": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "DXF only: thickness the GLB was extruded to, so the viewer can rescale it"
+                }
+              },
+              "required": [
+                "glb",
+                "svg",
+                "nominalThicknessIn"
+              ]
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "units_assumed",
+                      "scale_suspicious",
+                      "open_contour",
+                      "duplicate_geometry",
+                      "self_intersection",
+                      "ignored_entities",
+                      "text_not_outlined",
+                      "multiple_parts",
+                      "no_cut_geometry",
+                      "non_uniform_thickness",
+                      "not_sheet_or_tube",
+                      "unsupported_tube_profile",
+                      "unsupported_bend",
+                      "non_through_feature",
+                      "beveled_edge",
+                      "low_confidence",
+                      "preview_failed",
+                      "other"
+                    ]
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "warning",
+                      "blocking"
+                    ],
+                    "description": "blocking: the part can't be priced instantly and goes to a custom quote"
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "One plain sentence the customer can act on"
+                  },
+                  "at": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where on the part, in preview coordinates"
+                  }
+                },
+                "required": [
+                  "code",
+                  "severity",
+                  "message",
+                  "at"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "units",
+            "sizeIn",
+            "flatSizeIn",
+            "thicknessIn",
+            "areaSqIn",
+            "volumeCuIn",
+            "cutLengthIn",
+            "cutStarts",
+            "holes",
+            "bends",
+            "tube",
+            "previews",
+            "warnings"
+          ]
+        }
+      },
+      "required": [
+        "contractVersion",
+        "readerVersion",
+        "status",
+        "durationMs",
+        "analysis"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "readerVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Changes whenever measurements could change"
+        },
+        "status": {
+          "type": "string",
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "invalid_request",
+                "unauthorized",
+                "download_failed",
+                "file_too_large",
+                "file_unreadable",
+                "file_empty",
+                "timeout",
+                "internal"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Plain sentence. Shown to the customer for file_* codes."
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ]
+        }
+      },
+      "required": [
+        "contractVersion",
+        "readerVersion",
+        "status",
+        "error"
+      ]
+    }
+  ]
+}

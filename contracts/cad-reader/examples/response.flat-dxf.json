@@ -1,0 +1,47 @@
+{
+  "contractVersion": 1,
+  "readerVersion": "0.1.0",
+  "status": "ok",
+  "durationMs": 180,
+  "analysis": {
+    "kind": "flat",
+    "units": {
+      "used": "in",
+      "source": "file"
+    },
+    "sizeIn": [
+      12,
+      8,
+      0
+    ],
+    "flatSizeIn": [
+      12,
+      8
+    ],
+    "thicknessIn": null,
+    "areaSqIn": 93.7683,
+    "volumeCuIn": null,
+    "cutLengthIn": 52.854,
+    "cutStarts": 6,
+    "holes": [
+      {
+        "shape": "round",
+        "minWidthIn": 0.5,
+        "count": 4
+      },
+      {
+        "shape": "slot",
+        "minWidthIn": 0.5,
+        "count": 1
+      }
+    ],
+    "bends": [],
+    "tube": null,
+    "previews": {
+      "glb": true,
+      "svg": true,
+      "nominalThicknessIn": 0.125
+    },
+    "warnings": []
+  }
+}

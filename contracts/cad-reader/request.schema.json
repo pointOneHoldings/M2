@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque id to include in logs"
+    },
+    "file": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "GET this to download the customer's file. Short-lived."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original file name. Untrusted: never use it as a path."
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "dxf",
+            "step"
+          ]
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "url",
+        "name",
+        "format",
+        "sizeBytes"
+      ]
+    },
+    "unitsOverride": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "in",
+            "mm"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set when the customer corrects the units. Wins over the file's own units."
+    },
+    "previews": {
+      "type": "object",
+      "properties": {
+        "glb": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "PUT the file body here. Short-lived and single-purpose."
+            },
+            "headers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Send exactly these headers with the PUT."
+            }
+          },
+          "required": [
+            "url",
+            "headers"
+          ],
+          "description": "Where the reader stores a preview file"
+        },
+        "svg": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "PUT the file body here. Short-lived and single-purpose."
+            },
+            "headers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Send exactly these headers with the PUT."
+            }
+          },
+          "required": [
+            "url",
+            "headers"
+          ],
+          "description": "Where the reader stores a preview file"
+        }
+      },
+      "required": [
+        "glb",
+        "svg"
+      ]
+    }
+  },
+  "required": [
+    "contractVersion",
+    "requestId",
+    "file",
+    "unitsOverride",
+    "previews"
+  ]
+}

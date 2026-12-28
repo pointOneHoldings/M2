@@ -1,0 +1,10 @@
+{
+  "contractVersion": 1,
+  "readerVersion": "0.1.0",
+  "status": "error",
+  "error": {
+    "code": "file_unreadable",
+    "message": "This file couldn't be opened as a STEP file. Try exporting it again as STEP AP214 or AP242.",
+    "retryable": false
+  }
+}
