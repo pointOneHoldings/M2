@@ -177,7 +177,11 @@ export function Configurator({
           configurationFor={(stockId) =>
             toConfiguration({ ...choices, stockId }, analysis, options.process)
           }
-          extras={customQuoteOnly ? "" : describeExtras(choices, analysis, options)}
+          extrasFor={(stockId) => {
+            if (customQuoteOnly || (stockId && bendsAreComplete(choices))) return "";
+            const services = stockId ? [] : choices.services; // Otherwise in the configuration.
+            return describeExtras({ ...choices, services }, analysis, options);
+          }}
           options={options}
           initialStockId={choices.stockId}
           quantity={quantity ?? 1}

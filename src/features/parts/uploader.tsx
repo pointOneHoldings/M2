@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ErrorText } from "@/components/ui";
 import { startParts } from "./actions";
 import { messageOf, putFile, requestAnalysis } from "./client";
@@ -33,6 +33,15 @@ export function Uploader() {
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [takeTurn] = useState(() => limitTo(MEASURED_AT_ONCE));
+
+  // Files that haven't been measured aren't in the library yet, so leaving would lose them.
+  const working = uploads.some(({ state }) => state === "uploading" || state === "measuring");
+  useEffect(() => {
+    if (!working) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [working]);
 
   const update = useCallback((next: Upload) => {
     setUploads((all) => all.map((upload) => (upload.key === next.key ? next : upload)));

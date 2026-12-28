@@ -52,7 +52,8 @@ export function placeLabels(bends: PartAnalysis["bends"], radius: number) {
     if (!line) return [];
     // All drawn the same way round, so that stepping along them moves the numbers apart.
     const [a, b] = line;
-    const flip = a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+    const [across, down] = [b[0] - a[0], b[1] - a[1]];
+    const flip = Math.abs(across) > Math.abs(down) ? across < 0 : down < 0;
     return [{ line: flip ? [b, a] : [a, b], number: index + 1 }];
   });
   const place = (share: (index: number) => number) =>

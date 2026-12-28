@@ -64,8 +64,8 @@ function forCustomer(response: CadResponse): CadResponse {
   if (response.status === "ok" || response.error.code.startsWith("file_")) return response;
   const { code, message, retryable } = response.error;
   console.error("CAD reader error", code, message);
-  // A wrong secret or a broken link is ours to fix, so the customer's file isn't written off.
-  const ours = code === "unauthorized" || code === "download_failed";
+  // A wrong secret, request or link is ours to fix, so the customer's file isn't written off.
+  const ours = code === "unauthorized" || code === "invalid_request" || code === "download_failed";
   return failure(code, ours || retryable);
 }
 

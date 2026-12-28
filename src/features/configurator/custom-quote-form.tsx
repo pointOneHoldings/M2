@@ -17,7 +17,7 @@ export function CustomQuoteForm({
   options = null,
   initialStockId = null,
   configurationFor = () => null,
-  extras = "",
+  extrasFor = () => "",
   quantity,
   reasons,
   contact,
@@ -30,8 +30,8 @@ export function CustomQuoteForm({
   initialStockId?: string | null;
   /** The customer's other choices, with this material. */
   configurationFor?: (stockId: string | null) => PartConfiguration | null;
-  /** Those choices in words, because without a material there's no configuration to send. */
-  extras?: string;
+  /** The choices that configuration can't hold, in words. */
+  extrasFor?: (stockId: string | null) => string;
   quantity: number;
   /** Why there's no instant price. Empty when there could be one. */
   reasons: string[];
@@ -47,6 +47,7 @@ export function CustomQuoteForm({
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
 
+  const extras = extrasFor(stockId);
   const canPickMaterial = options !== null && options.materials.length > 0;
 
   function send(form: FormData) {
@@ -60,7 +61,7 @@ export function CustomQuoteForm({
           quantity: Number(text("quantity")),
           contactName: text("name"),
           contactEmail: text("email"),
-          message: [stockId ? "" : extras, text("message")].filter(Boolean).join("\n\n"),
+          message: [extras, text("message")].filter(Boolean).join("\n\n"),
         });
         if ("error" in result) setError(result.error);
         else router.push(`/quotes/${result.requestId}`);
@@ -146,7 +147,7 @@ export function CustomQuoteForm({
           {canPickMaterial && (
             <div>
               <StockSelect options={options} stockId={stockId} onChange={setStockId} />
-              {!stockId && extras && (
+              {extras && (
                 <p className="mt-1.5 text-sm text-muted">Sent with your request: {extras}.</p>
               )}
             </div>

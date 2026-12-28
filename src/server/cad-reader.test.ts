@@ -89,7 +89,7 @@ test("only problems with the file keep the reader's wording", async () => {
   });
   server?.close();
   // The reader calls these final, but the customer can try again once we've fixed them.
-  for (const code of ["unauthorized", "download_failed"]) {
+  for (const code of ["unauthorized", "invalid_request", "download_failed"]) {
     await reader(401, error(code, "Internal detail", false));
     expect(await readCadFile(input)).toMatchObject({
       error: { code, retryable: true, message: expect.stringContaining("isn't available") },
