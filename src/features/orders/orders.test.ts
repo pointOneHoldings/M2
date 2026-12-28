@@ -322,14 +322,19 @@ test("someone is told about a held order even when the customer's email fails", 
   expect(toAdmin()).toHaveLength(1);
 });
 
-test("refunding a job that was handed over by hand reminds us to call the shop", async () => {
-  const { order } = await newOrder();
-  mail.mockRejectedValue(new Error("mail is down"));
-  await expect(pay(order)).rejects.toThrow();
-  mail.mockReset();
-  await startProduction(order.id, ownerId);
-  await refundOrder(order.id, ownerId);
-  expect((await notesOf(order.id)).map(({ message }) => message).join()).toContain("call them");
+test("refunding a job the shop may have reminds us to call, and keeps what went wrong", async () => {
+  for (const byHand of [true, false]) {
+    const { order } = await newOrder();
+    mail.mockRejectedValue(new Error("mail is down"));
+    await expect(pay(order)).rejects.toThrow();
+    mail.mockReset();
+    if (byHand) await startProduction(order.id, ownerId);
+    await refundOrder(order.id, ownerId);
+    await pay(order); // Too late to confirm, so the note about it stays.
+    const notes = (await notesOf(order.id)).map(({ message }) => message).join();
+    expect(notes).toContain("call them to stop");
+    expect(notes).toContain("confirmation couldn't be emailed");
+  }
 });
 
 test("a price we changed while the customer was paying is held", async () => {

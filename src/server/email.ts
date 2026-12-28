@@ -30,6 +30,9 @@ export async function sendEmail({ key, ...email }: Email) {
     body: JSON.stringify({ from: EMAIL_FROM, reply_to: siteConfig.supportEmail, ...email }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok)
-    throw new Error(`Email was not sent: ${response.status} ${await response.text()}`);
+  if (response.ok) return;
+  const problem = await response.text();
+  // The key was used with other words, so an earlier try did go out.
+  if (response.status === 409 && problem.includes("invalid_idempotent_request")) return;
+  throw new Error(`Email was not sent: ${response.status} ${problem}`);
 }

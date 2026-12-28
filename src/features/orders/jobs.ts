@@ -94,8 +94,11 @@ export const cancelJob = (orderId: string) =>
         eq(orderEvents.orderId, orderId),
         eq(orderEvents.status, "in_production"),
       );
-      if ((await tx.select().from(orderEvents).where(started)).length === 0) return;
-      return addNote(tx, orderId, "We didn't email this job to the shop, so call them to stop.");
+      const byHand = (await tx.select().from(orderEvents).where(started)).length > 0;
+      // A failed email may still have arrived, as when the answer was too slow.
+      if (byHand || job?.error)
+        await addNote(tx, orderId, "The shop may have this job, so call them to stop.");
+      return;
     }
     await sendEmail({
       key,

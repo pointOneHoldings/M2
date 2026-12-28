@@ -94,8 +94,11 @@ export async function emailCustomer(orderId: string, kind: CustomerEmail) {
 }
 
 export const confirmOrder = (orderId: string) =>
-  sendOnce(orderId, "placed", ["in_review", "paid", "in_production"], (order, tx, key) =>
-    send(tx, "placed", order, key),
+  sendOnce(
+    orderId,
+    "placed",
+    PAID.filter((status) => status !== "refunded"),
+    (order, tx, key) => send(tx, "placed", order, key),
   );
 
 export const confirmRefund = (orderId: string) =>
@@ -112,17 +115,20 @@ async function emailAdmins(
     .select({ id: user.id, to: user.email })
     .from(user)
     .where(eq(user.role, "admin"));
-  const sent = await Promise.allSettled(
-    admins.map(({ id, to }) =>
-      sendOnce(orderId, `${kind}:${id}`, from, async (order, _, key) => {
+  let failure: unknown;
+  // One at a time: each needs the order's lock, and waiting for it would hold a connection.
+  for (const { id, to } of admins) {
+    try {
+      await sendOnce(orderId, `${kind}:${id}`, from, async (order, _, key) => {
         const { subject, reason } = write(order);
         const text = `${reason}\n${env().APP_URL}/admin/orders/${orderId}`;
         await sendEmail({ key, to, subject, text });
-      }),
-    ),
-  );
-  const failed = sent.find((result) => result.status === "rejected");
-  if (failed) throw failed.reason;
+      });
+    } catch (error) {
+      failure = error;
+    }
+  }
+  if (failure) throw failure;
 }
 
 /** For a paid order that won't move until a person does something. */

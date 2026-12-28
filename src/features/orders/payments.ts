@@ -57,7 +57,9 @@ const announce = (orderId: string) =>
       "The job couldn't be emailed to the shop.",
       async () => {
         // Does nothing for an order that's held for review.
-        if ((await sendJob(orderId)) === "failed") throw new Error("The job wasn't sent");
+        const result = await sendJob(orderId);
+        if (result === "failed") throw new Error("The job wasn't sent");
+        return result === "sent";
       },
     ],
     ["The admins couldn't be emailed about this order.", () => askForHelp(orderId)],
