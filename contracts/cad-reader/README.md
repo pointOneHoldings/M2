@@ -8,32 +8,33 @@ The store sends one customer file to the reader. The reader measures it, stores 
 
 ## HTTP
 
-| | |
-| --- | --- |
-| Endpoint | `POST /analyze`, JSON in and JSON out |
-| Auth | `Authorization: Bearer <CAD_READER_SECRET>`. Reject everything else with 401. |
-| Health | `GET /health` returns 200 and `{"status":"ok","readerVersion":"…"}` without auth |
-| Local port | 8000. The store reads `CAD_READER_URL`. |
-| Time limit | The store gives up after 60 seconds. Stop work and return `timeout` by 50. |
-| Size limit | 50 MB, checked while downloading, not only from `sizeBytes` |
+|            |                                                                                  |
+| ---------- | -------------------------------------------------------------------------------- |
+| Endpoint   | `POST /analyze`, JSON in and JSON out                                            |
+| Auth       | `Authorization: Bearer <CAD_READER_SECRET>`. Reject everything else with 401.    |
+| Health     | `GET /health` returns 200 and `{"status":"ok","readerVersion":"…"}` without auth |
+| Local port | 8000. The store reads `CAD_READER_URL`.                                          |
+| Time limit | The store gives up after 60 seconds. Stop work and return `timeout` by 50.       |
+| Size limit | 50 MB, checked while downloading, not only from `sizeBytes`                      |
 
 The reader keeps no state. It downloads `file.url`, measures the part, and PUTs the previews to `previews.glb.url` and `previews.svg.url` with the given headers. Those URLs may point at the store, S3 or Vercel Blob, so treat them as opaque. Follow no redirects.
 
 ### Status codes
 
-| Code | Body | Meaning |
-| --- | --- | --- |
-| 200 | `status: "ok"` | Measured, including parts marked `unsupported` |
-| 400, 401 | `status: "error"` | Bad request or secret |
-| 422 | `status: "error"` | The customer's file is the problem: `file_too_large`, `file_unreadable`, `file_empty` |
-| 5xx | `status: "error"` | Our problem: `download_failed`, `timeout`, `internal` |
+| Code     | Body              | Meaning                                                                               |
+| -------- | ----------------- | ------------------------------------------------------------------------------------- |
+| 200      | `status: "ok"`    | Measured, including parts marked `unsupported`                                        |
+| 400, 401 | `status: "error"` | Bad request or secret                                                                 |
+| 422      | `status: "error"` | The customer's file is the problem: `file_too_large`, `file_unreadable`, `file_empty` |
+| 5xx      | `status: "error"` | Our problem: `download_failed`, `timeout`, `internal`                                 |
 
 ## Rules
 
 - **A readable file never returns an error.** If it opens but can't be cut, return `ok` with `kind: "unsupported"` and at least one `blocking` warning saying why. Set `flatSizeIn`, `thicknessIn`, `areaSqIn`, `cutLengthIn`, `cutStarts` and `tube` to null, never zero, so nothing can be priced by accident. The customer gets a custom quote.
 - **Never guess quietly.** If a measurement might be wrong enough to change the price, add a `low_confidence` or more specific warning. Make it `blocking` if the part could be underpriced.
+- **The store checks the rules that protect prices** (`checkKind` in `src/contracts/cad.ts`), which a JSON Schema can't fully express, and rejects an answer that breaks them. A flat or bent STEP part must also have a thickness, unless a warning blocks it.
 - **The reader doesn't know shop limits.** Maximum sizes, smallest holes, bend tooling and available materials are settings in the store. Report the geometry only.
-- **Units:** `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
+- **Units:** report the units the file really uses, such as `cm`, in `units.used`. Use `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
 - **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
 - **Bent parts:** if `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.

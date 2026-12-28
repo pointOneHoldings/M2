@@ -20,9 +20,7 @@ const positiveLength = z.number().positive();
 const uploadTargetSchema = z
   .object({
     url: z.url().describe("PUT the file body here. Short-lived and single-purpose."),
-    headers: z
-      .record(z.string(), z.string())
-      .describe("Send exactly these headers with the PUT."),
+    headers: z.record(z.string(), z.string()).describe("Send exactly these headers with the PUT."),
   })
   .describe("Where the reader stores a preview file");
 
@@ -110,10 +108,47 @@ export const cadTubeSchema = z.object({
   angledEnds: z.number().int().min(0).max(2).describe("Ends not cut square to the axis"),
 });
 
-export const partAnalysisSchema = z.object({
+/** What a price needs is there for the kind of part, and nothing is priced that can't be cut. */
+function checkKind(part: z.infer<typeof analysisFields>, ctx: z.RefinementCtx) {
+  const rule = (ok: boolean, message: string) => {
+    if (!ok) ctx.addIssue({ code: "custom", message });
+  };
+  const blocked = part.warnings.some((warning) => warning.severity === "blocking");
+  const cut = part.cutLengthIn !== null && part.cutStarts !== null;
+
+  rule((part.kind === "tube") === (part.tube !== null), "tube is set only for a tube");
+  rule(part.kind === "bent" || part.bends.length === 0, "only a bent part has bends");
+  rule(part.kind !== "bent" || blocked || part.bends.length > 0, "a bent part needs its bends");
+  rule(
+    part.units.source !== "assumed" || part.warnings.some((w) => w.code === "units_assumed"),
+    "assumed units need a units_assumed warning",
+  );
+  if (part.kind === "unsupported") {
+    const empty = [
+      part.flatSizeIn,
+      part.thicknessIn,
+      part.areaSqIn,
+      part.cutLengthIn,
+      part.cutStarts,
+    ].every((value) => value === null);
+    rule(empty, "an unsupported part must not have measurements a price could use");
+    rule(blocked, "an unsupported part needs a blocking warning");
+  } else {
+    rule(cut, "cutLengthIn and cutStarts are required");
+    if (part.kind !== "tube")
+      rule(
+        blocked || (part.flatSizeIn !== null && part.areaSqIn !== null),
+        "flat size is required",
+      );
+  }
+}
+
+const analysisFields = z.object({
   kind: partKindSchema,
   units: z.object({
-    used: lengthUnitSchema,
+    used: z
+      .enum(["in", "ft", "mm", "cm", "m"])
+      .describe("The units the file was read in. Customers can only correct them to in or mm."),
     source: z
       .enum(["file", "override", "assumed"])
       .describe("assumed: the file didn't say, so ask the customer to confirm the size"),
@@ -124,7 +159,9 @@ export const partAnalysisSchema = z.object({
   flatSizeIn: z
     .tuple([positiveLength, positiveLength])
     .nullable()
-    .describe("Smallest rectangle around the unfolded part, longest side first. null for tube, or when a bent part can't be unfolded."),
+    .describe(
+      "Smallest rectangle around the unfolded part, longest side first. null for tube, or when a bent part can't be unfolded.",
+    ),
   thicknessIn: positiveLength.nullable().describe("Sheet thickness. null for a DXF and for tube."),
   areaSqIn: positiveLength
     .nullable()
@@ -151,6 +188,8 @@ export const partAnalysisSchema = z.object({
   }),
   warnings: z.array(cadWarningSchema),
 });
+
+export const partAnalysisSchema = analysisFields.superRefine(checkKind);
 
 export const cadErrorCodeSchema = z.enum([
   "invalid_request",
@@ -180,7 +219,10 @@ export const cadResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("error"),
     error: z.object({
       code: cadErrorCodeSchema,
-      message: z.string().min(1).describe("Plain sentence. Shown to the customer for file_* codes."),
+      message: z
+        .string()
+        .min(1)
+        .describe("Plain sentence. Shown to the customer for file_* codes."),
       retryable: z.boolean(),
     }),
   }),
