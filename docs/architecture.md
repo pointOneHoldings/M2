@@ -32,7 +32,7 @@ SVG previews come from customer files. Show them with `<img>`, or clean them bef
 
 ## Parts
 
-`uploading` → `analyzing` → `ready` or `failed`. `readCadFile()` never throws. A part whose analysis is `unsupported` is `ready`: the customer can ask for a custom quote. `failed` means the file couldn't be read.
+`uploading` → `analyzing` → `ready` or `failed`. `readCadFile()` never throws. A part whose analysis is `unsupported` is `ready`: the customer can ask for a custom quote. `failed` means the file couldn't be read. If trying again won't help, the customer can ask for a custom quote here too, and that quote has no measurements.
 
 Reading takes up to a minute, and a guest can sign in meanwhile, which changes the part's owner. Check the owner when the work starts, then save the result by part id alone, and confirm its previews with `confirmPreview()`.
 

@@ -285,7 +285,7 @@ CREATE TABLE "order_items" (
 	"part_name" text NOT NULL,
 	"description" text NOT NULL,
 	"configuration" jsonb NOT NULL,
-	"analysis" jsonb NOT NULL,
+	"analysis" jsonb,
 	"quantity" integer NOT NULL,
 	"unit_price_cents" integer NOT NULL,
 	"total_cents" bigint NOT NULL,
@@ -331,7 +331,7 @@ CREATE TABLE "quotes" (
 	"source" "quote_source" DEFAULT 'instant' NOT NULL,
 	"rate_card_id" uuid,
 	"configuration" jsonb NOT NULL,
-	"analysis" jsonb NOT NULL,
+	"analysis" jsonb,
 	"quantity" integer NOT NULL,
 	"unit_price_cents" integer NOT NULL,
 	"total_cents" bigint NOT NULL,
@@ -347,6 +347,7 @@ CREATE TABLE "quotes" (
 	CONSTRAINT "quotes_price_positive" CHECK ("quotes"."unit_price_cents" > 0),
 	CONSTRAINT "quotes_total" CHECK ("quotes"."total_cents" = "quotes"."unit_price_cents"::bigint * "quotes"."quantity"),
 	CONSTRAINT "quotes_rate_card" CHECK ("quotes"."source" = 'custom' or "quotes"."rate_card_id" is not null),
+	CONSTRAINT "quotes_analysis" CHECK ("quotes"."source" = 'custom' or "quotes"."analysis" is not null),
 	CONSTRAINT "quotes_custom_source" CHECK ("quotes"."source" = 'custom' or "quotes"."configuration"->>'process' <> 'custom')
 );
 --> statement-breakpoint

@@ -60,8 +60,8 @@ export const quotes = pgTable(
     /** Null only for a custom quote, which a person priced. */
     rateCardId: uuid("rate_card_id").references(() => rateCards.id),
     configuration: json<QuotedConfiguration>("configuration").notNull(),
-    /** The measurements that were priced. */
-    analysis: json<PartAnalysis>("analysis").notNull(),
+    /** The measurements that were priced. Null only when we quoted a file we couldn't read. */
+    analysis: json<PartAnalysis>("analysis"),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
     totalCents: bigCents("total_cents").notNull(),
@@ -84,6 +84,7 @@ export const quotes = pgTable(
     check("quotes_price_positive", sql`${t.unitPriceCents} > 0`),
     check("quotes_total", sql`${t.totalCents} = ${t.unitPriceCents}::bigint * ${t.quantity}`),
     check("quotes_rate_card", sql`${t.source} = 'custom' or ${t.rateCardId} is not null`),
+    check("quotes_analysis", sql`${t.source} = 'custom' or ${t.analysis} is not null`),
     check(
       "quotes_custom_source",
       sql`${t.source} = 'custom' or ${t.configuration}->>'process' <> 'custom'`,
@@ -239,7 +240,8 @@ export const orderItems = pgTable(
     /** Readable summary, such as `Steel A36, 1/4 in, deburred`. */
     description: text("description").notNull(),
     configuration: json<QuotedConfiguration>("configuration").notNull(),
-    analysis: json<PartAnalysis>("analysis").notNull(),
+    /** Null as in the quote. */
+    analysis: json<PartAnalysis>("analysis"),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
     totalCents: bigCents("total_cents").notNull(),
