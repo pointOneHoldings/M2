@@ -22,7 +22,9 @@ export class VercelBlobStorage implements Storage {
       allowOverwrite: false,
       validUntil,
     });
-    return { url: presignedUrl, headers: { "content-type": contentType } };
+    // The same headers the SDK's own browser upload sends.
+    const headers = { "x-vercel-blob-access": access, "x-content-type": contentType };
+    return { url: presignedUrl, headers };
   }
 
   async signDownload({ key }: { key: string }) {

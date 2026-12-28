@@ -19,7 +19,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 
 - **Next.js 16** differs from older versions. Read `node_modules/next/dist/docs/` first.
 - **Who is asking:** use `src/server/session.ts`. Filter every query by owner, in the query itself. A layout doesn't protect the actions beneath it, so call `requireAdmin()` in each admin query and action.
-- **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. A new table with an owner must be added there.
+- **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. Start all of a drop's uploads in one request: parallel first requests would each make a separate guest. A new table with an owner must be added there.
 - **Input:** parse it with Zod in every action and route.
 - **Settings:** read them with `env()`, never `process.env`, and add new ones to `.env.example`.
 - **Tables:** change `src/db/schema`, then run `pnpm db:generate`. Migrations are numbered, so if two branches both add one, delete yours after merging and generate it again. Never edit one that is already in `main`.
