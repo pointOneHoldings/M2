@@ -165,6 +165,10 @@ def _measure(solid: Solid, result: Analysis) -> None:
     elif sheet_reading:
         sheet.measure(solid, sheet_reading, result)
     else:
+        # A disc with a countersink looks a bit like a tube too. Give the reason that fits a sheet
+        # when only a feature keeps it from being one.
+        if sheet_problem.warning.code in ("beveled_edge", "non_through_feature"):
+            raise sheet_problem
         raise tube_problem or sheet_problem
 
 

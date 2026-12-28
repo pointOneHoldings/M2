@@ -226,6 +226,8 @@ def test_hidden_block_is_left_out(read_dxf):
         ("LaserEtch", "unsupported"),
         ("LASER_MARK", "unsupported"),
         ("LaserMarking", "unsupported"),
+        ("MarkLines", "unsupported"),
+        ("Bend Marks", "unsupported"),
         ("Markup", "flat"),
         ("Remarks", "flat"),
         ("BEND", "unsupported"),
@@ -285,6 +287,10 @@ disc = Point(0, 0).buffer(1, 64)
         (shapely.box(0, 0, 4, 2) - Polygon([(1.9, 0), (2.1, 0), (2, 1.97)]), 0.03),  # needle
         (shapely.box(0, 0, 9, 5) | shapely.box(0, 0, 20, 0.1) | shapely.box(10, -5, 20, 0.1), 0.1),
         (shapely.box(0, 0, 3, 3) | shapely.box(2.4, 2.2, 6, 6), 1.0),  # overlap at the corners
+        (  # A leaf shape: its pointed tips aren't passages.
+            Point(0, 4.975).buffer(5, 64) & Point(0, -4.975).buffer(5, 64),
+            0.05,
+        ),
         # A slit that tapers from 0.1 to a blunt 0.02 end.
         (shapely.box(-2, -1, 0, 1) | Polygon([(0, -0.05), (0, 0.05), (2, 0.01), (2, -0.01)]), 0.02),
     ],
@@ -451,22 +457,13 @@ def test_hidden_bend_lines(read_dxf):
         space.add_line((0, 2), (5, 2), dxfattribs={"layer": "BEND"})
 
     part = read_dxf(draw, setup=lambda d: d.layers.add("BEND").off())
-    assert blocking(part) == ["unsupported_bend"]
+    assert blocking(part) == ["ignored_entities"]
 
     def noted(space):
         draw(space)
         space.add_text("UP 90", dxfattribs={"layer": "Bend Notes"})
 
     assert read_dxf(noted, setup=lambda d: d.layers.add("Bend Notes").off())["kind"] == "bent"
-
-
-def test_bend_marks_are_bend_lines(read_dxf):
-    def draw(space):
-        lines(space, SQUARE)
-        space.add_line((0, 2), (5, 2), dxfattribs={"layer": "Bend Marks"})
-        space.add_line((1, 1), (2, 1), dxfattribs={"layer": "Center Mark (ANSI)"})
-
-    assert read_dxf(draw)["kind"] == "bent"
 
 
 def test_dash_dot_dot_bend(read_dxf):
@@ -505,20 +502,55 @@ def test_border_with_hidden_notes(read_dxf):
     assert blocking(part) == ["multiple_parts"]
 
 
-@pytest.mark.parametrize("layer", ["0", "Centerline"])
-def test_possible_cutouts_left_out_are_mentioned(read_dxf, layer):
-    def draw(space):
-        lines(space, SQUARE)
-        if layer == "0":
-            space.add_hatch().paths.add_polyline_path([(1, 1), (2, 1), (2, 2)])
-        else:
-            space.add_circle((2, 2), 0.5, dxfattribs={"layer": layer})
+def aside(draw, layer="Centerline"):
+    return lambda space: (lines(space, SQUARE), draw(space, {"layer": layer}))
 
-    part = read_dxf(draw)
-    assert part["cutStarts"] == 1
-    assert [(w["code"], w["severity"]) for w in part["warnings"]] == [
-        ("ignored_entities", "warning")
-    ]
+
+def fill(space, points):
+    space.add_hatch().paths.add_polyline_path(points)
+
+
+@pytest.mark.parametrize("layer", ["Centerline", "Center Mark (ANSI)", "HIDDEN"])
+@pytest.mark.parametrize(
+    "draw",
+    [
+        lambda s, a: s.add_circle((2, 2), 0.5, dxfattribs=a),
+        lambda s, a: lines(s, [(1, 1), (2, 1), (2, 2), (1, 2)], **a),
+        lambda s, a: s.add_line((2, 0), (2, 5), dxfattribs=a),
+        lambda s, a: s.add_line((2, -1), (2, 6), dxfattribs=a),
+        lambda s, a: s.add_lwpolyline([(1, 0), (1, 1), (2, 1), (2, 0)], dxfattribs=a),  # notch
+        lambda s, a: fill(s, [(1, 1), (2, 1), (2, 2)]),
+    ],
+)
+def test_never_prices_without_a_possible_cutout_or_bend(read_dxf, draw, layer):
+    part = read_dxf(aside(draw, layer), setup=lambda d: d.layers.add("HIDDEN").off())
+    assert blocking(part) == ["ignored_entities"]
+
+
+@pytest.mark.parametrize(
+    ("draw", "severities"),
+    [
+        (lambda s, a: s.add_line((2, 1), (2, 2), dxfattribs=a), ["info", "warning"]),
+        (lambda s, a: s.add_circle((9, 9), 1, dxfattribs=a), ["info"]),  # beside the part
+        (lambda s, a: lines(s, SQUARE, **a), ["info"]),  # the outline again
+        (lambda s, a: fill(s, SQUARE), ["info"]),
+    ],
+)
+def test_harmless_lines_left_out(read_dxf, draw, severities):
+    part = read_dxf(aside(draw))
+    assert part["kind"] == "flat"
+    assert [w["severity"] for w in part["warnings"]] == severities
+
+
+def test_separate_bends_beside_a_long_one(read_dxf):
+    """A gap shorter than the line beside it is joined, as in a dashed line. A longer one isn't."""
+
+    def draw(space):
+        lines(space, [(0, 0), (20, 0), (20, 4), (0, 4)])
+        for start, end in ((0, 5), (9, 10), (14, 15)):
+            space.add_line((start, 2), (end, 2), dxfattribs={"layer": "BEND"})
+
+    assert read_dxf(draw)["bends"][0]["lengthIn"] == close(11)
 
 
 @pytest.mark.parametrize(("code", "per_inch"), [(9, 1000), (13, 25400)])

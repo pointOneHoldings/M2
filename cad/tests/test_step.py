@@ -343,6 +343,18 @@ def test_flat_frame_with_narrow_arms(read_step):
     assert (part["kind"], part["thicknessIn"]) == ("flat", 0.5)
 
 
+def test_window_near_a_corner(read_step):
+    part = read_step(cut(box(10, 10, 1), box(1, 1, 3, (0.3, 0.3, -1))))
+    assert (part["kind"], part["thicknessIn"]) == ("flat", 1)
+
+
+def test_countersunk_washer_is_not_called_a_tube(read_step):
+    washer = cut(
+        cylinder(2, 0.25), cylinder(0.5, 1, (0, 0, -0.5)), cone(0.1, 0.35, 0.25, (1, 0, 0))
+    )
+    assert "tube" not in read_step(washer)["warnings"][0]["message"]
+
+
 def test_strip_bent_into_a_ring_is_not_thick_plate(read_step):
     """Seen from its side it is a flat frame, but one with bars far thinner than the plate."""
     ring = cut(

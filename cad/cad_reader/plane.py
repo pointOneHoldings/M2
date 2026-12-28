@@ -11,6 +11,7 @@ from .result import Analysis, Hole, Line
 
 View = tuple[float, float, float, float]
 FACING = math.cos(math.radians(10))  # two walls this close to parallel form a passage
+MIN_SLIT = 0.002  # inches: a shorter end is the tip of a curve drawn as segments
 
 
 def blank_size(polygon: Polygon) -> tuple[tuple[float, float], float]:
@@ -69,7 +70,7 @@ def _narrowest(ring: Polygon, width: float) -> float:
     narrowest = 2 * float(circle.length)
     tolerance = width * 1e-4
     outline = shapely.orient_polygons(ring).exterior.simplify(tolerance)
-    while len(outline.coords) > 1500:
+    while len(outline.coords) > 500:  # Every corner is compared with every side.
         tolerance *= 2
         outline = outline.simplify(tolerance)
     start = np.asarray(outline.coords)[:-1]
@@ -110,16 +111,12 @@ def _narrowest(ring: Polygon, width: float) -> float:
     gap = others - corners
     look(corners, others, ahead(gap, pointed[:, None]) & ahead(-gap, pointed[None]))
 
-    # From each side straight across, for a slit that tapers to a blunt end.
-    across = inward @ inward.T
-    for part in (0, 0.5, 1):
-        eyes = (start + part * side)[:, None]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            distance = ((start - eyes) * inward).sum(-1) / across
-        feet = eyes + np.where(across < 0, distance, 0)[..., None] * inward[:, None]
-        along = ((feet - start) * heading).sum(-1)
-        look(eyes, feet, (across < -FACING) & (along >= 0) & (along <= side_length))
-    return narrowest
+    # A slit that tapers is narrowest at its blunt end: a short side between two walls that face
+    # each other. One that tapers to a point has no such side.
+    next_heading = np.roll(heading, -1, axis=0)
+    blunt = ((-before * next_heading).sum(-1) < -FACING) & (side_length > MIN_SLIT)
+    blunt &= (-before * inward).sum(-1) < -0.9
+    return min(narrowest, float(side_length[blunt].min(initial=np.inf)))
 
 
 def place_bends(result: Analysis, part: Polygon, folds: list[list[np.ndarray]]) -> None:

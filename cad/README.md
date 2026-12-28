@@ -47,13 +47,13 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 - **Bends on the same line** count as one bend, even when a cutout splits them. Its length and distances only cover the places that really bend.
 - **Bend lines in a DXF** must be on a layer with `bend` or `fold` in its name. Fusion, Inventor and SolidWorks exports usually do this.
 - **A rectangle around one shape** in a DXF is read as a plate with a cutout, with a warning, unless the shape is just a small hole or slot. If the drawing also has notes or dimensions, it is treated as a border and goes to a custom quote.
-- **Hidden layers** in a DXF are left out, with a warning that says how many objects were on them. A hidden bend layer goes to a custom quote.
-- **Filled areas, and closed shapes on construction layers,** in a DXF are left out with a warning.
+- **Left out of a DXF:** hidden layers, filled areas, and layers for centre lines, dimensions and annotations. If something left out lies on the part and may be a cutout or a bend (a closed shape, a line from edge to edge, or anything on a bend layer), the file goes to a custom quote. Anything else only gives a warning.
 - **Gaps in a DXF outline** up to 0.005 in are closed. Larger ones go to a custom quote.
 - **Engraving layers** (`etch`, `engrave`, `scribe`, `mark`) go to a custom quote, so marks are never cut by mistake.
+- **Square bar** up to 2 in thick is read as flat plate of that thickness. The store checks whether that thickness is in stock.
 - **Rings:** a ring no longer than its wall is thick, or up to 1 in long and shorter than half its diameter, is flat plate. Anything longer is tube.
 - **Tube cut length** follows the outside surface and includes both end cuts.
 
 ## Goes to a custom quote for now
 
-Sharp inside bends with no radius, countersinks, chamfers, pockets, threads, dimples and louvers, angle iron and open channels with sharp corners, tapered or oval tube, solid bar, assemblies, files with several parts, and STEP files with more than 1,000 faces, such as a sheet with a thousand holes.
+Sharp inside bends with no radius, countersinks, chamfers, pockets, threads, dimples and louvers, angle iron and open channels with sharp corners, tapered or oval tube, round bar, assemblies, files with several parts, and STEP files with more than 1,000 faces, such as a sheet with a thousand holes.

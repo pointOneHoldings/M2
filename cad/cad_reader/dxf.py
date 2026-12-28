@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import ezdxf
+import ezdxf.path
 import numpy as np
 import shapely
 from ezdxf import recover, units
@@ -25,6 +26,7 @@ NOMINAL_THICKNESS = 0.125
 FLATNESS = 2e-5  # inches a curve may differ from the segments drawn for it
 SAME_POINT = 1e-4  # inches: endpoints this close are the same point
 MAX_GAP = 5e-3  # inches: a smaller break in an outline is closed, a larger one is reported
+DOT = 0.1  # inches: too short to be a bend by itself
 MAX_ENTITIES = 50_000
 MAX_NESTING = 16
 MAX_RADIUS = 1e5  # inches: a "circle" this large is a damaged number
@@ -43,16 +45,17 @@ def _layer_words(*starts: str) -> re.Pattern[str]:
 
 # What CAD programs call the layers they put bend lines on (Fusion, Inventor, SolidWorks, Onshape).
 BEND_LAYER = _layer_words("bend", "fold")
-# Construction geometry those programs export next to the outline. It is never cut.
-HELPER_LAYER = re.compile(
+# Geometry those programs add by themselves next to the outline. It never matters.
+GENERATED_LAYER = re.compile(
     r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
-    r"|^(tangent([_ -]?lines?)?|defpoints|dimensions?|annotations?|center[_ -]?(lines?|marks?))"
-    r"( \(\w+\))?$",  # Inventor adds the drawing standard: "Centerline (ANSI)"
+    r"|^tangent([_ -]?lines?)?$|^defpoints$",
     re.I,
 )
-MARK_LAYER = _layer_words("etch", "engrav", "scribe")
-# "Mark" and "Marking", but not "Markup" or the "Bend marks" that place a bend.
-MARKING_LAYER = re.compile(r"((?<![A-Za-z])(?i:mark)|(?<=[a-z])Mark)(?i:s|ings?)?(?![A-Za-z])")
+# Where people draw things that aren't cut. Inventor adds the standard: "Centerline (ANSI)".
+HELPER_LAYER = re.compile(
+    r"^(dimensions?|annotations?|center[_ -]?(lines?|marks?))( \(\w+\))?$", re.I
+)
+MARK_LAYER = _layer_words("etch", "engrav", "scribe", "mark(?!up)")
 
 TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 HARMLESS = {
@@ -146,10 +149,10 @@ def read(path: Path, units_override: str | None = None) -> Analysis:
                 "Part of this DXF file is damaged, so something may be missing. "
                 "Export it again, or we'll check it by hand.",
             )
-        cut_curves, annotated = _collect(document, scale, result)
+        cut_curves, others, annotated = _collect(document, scale, result)
         curves = [c for c in cut_curves if not BEND_LAYER.search(c.layer)]
         bend_curves = [c for c in cut_curves if BEND_LAYER.search(c.layer)]
-        _measure(curves, bend_curves, annotated, result)
+        _measure(curves, bend_curves, others, annotated, result)
     except Unsupported as error:
         problem = error.warning
     except Exception:
@@ -216,44 +219,43 @@ def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
     return result, 1.0
 
 
-def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Curve], bool]:
-    """Every line to cut or bend, and whether the drawing also has anything else."""
+def _collect(
+    document: Drawing, scale: float, result: Analysis
+) -> tuple[list[Curve], list[Curve], bool]:
+    """The lines to cut or bend, those left out, and whether the drawing has anything else."""
     layers = {layer.dxf.name.lower(): layer for layer in document.layers}
 
-    def hidden(entity: DXFEntity, layer: str) -> bool:
+    def left_out(entity: DXFEntity, layer: str) -> str | None:
+        if GENERATED_LAYER.search(layer):
+            return "generated"
         settings = layers.get(layer.lower())
         if entity.dxf.get("invisible", 0) or (settings and settings.is_frozen()):
-            return True
+            return "hidden"
         # Turning a layer off doesn't hide a block's own parts on other layers. Freezing it does.
-        return bool(settings and settings.is_off() and entity.dxftype() != "INSERT")
-
-    def closed(entity: DXFEntity, layer: str) -> bool:
-        return hidden(entity, layer) or bool(HELPER_LAYER.search(layer))
+        if settings and settings.is_off() and entity.dxftype() != "INSERT":
+            return "hidden"
+        return "helper" if HELPER_LAYER.search(layer) else None
 
     curves: list[Curve] = []
-    notes = text = unseen = shapes = 0
+    others: list[Curve] = []
+    notes = text = hidden = 0
     heights: list[float] = []
-    for entity, layer in _explode(document.modelspace(), closed):
+    for entity, layer, reason in _explode(document.modelspace(), left_out):
         kind = entity.dxftype()
-        helper = bool(HELPER_LAYER.search(layer))
-        if hidden(entity, layer):
-            if BEND_LAYER.search(layer) and not helper and kind in CURVES | {"INSERT"}:
-                raise Unsupported(
-                    "unsupported_bend",
-                    "This drawing has bend lines on a hidden layer. "
-                    "Show the layer if the part is bent, or delete it if the part is flat.",
-                )
-            unseen += 1
-        elif helper and not _is_shape(entity):
-            notes += 1
-        elif _is_engraving(layer):
+        if reason:
+            hidden += reason == "hidden"
+            notes += reason != "hidden"
+            if reason != "generated":
+                others += _outlines(entity, layer, scale)
+        elif MARK_LAYER.search(layer):
             raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
-        elif helper or kind in FILLED:
-            shapes += 1
         elif kind in TEXT:
             text += 1
         elif kind in HARMLESS:
             notes += 1
+        elif kind in FILLED:
+            notes += 1
+            others += _outlines(entity, layer, scale)
         elif kind not in CURVES:
             raise Unsupported(
                 "ignored_entities",
@@ -271,20 +273,12 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Cu
             "warning",
             "This drawing has text that won't be cut. Convert it to outlines if it should be.",
         )
-    if unseen:
-        things = "1 hidden object" if unseen == 1 else f"{unseen} hidden objects"
+    if hidden:
         result.warn(
             "ignored_entities",
             "warning",
-            f"We left out {things} in this drawing. If they should be cut, show their layers "
+            "We left out hidden objects in this drawing. If they should be cut, show their layers "
             "and export the file again.",
-        )
-    if shapes:
-        result.warn(
-            "ignored_entities",
-            "warning",
-            "We left out filled areas or closed shapes on construction layers. If any of them is "
-            "a cutout, draw its outline on the same layer as the part.",
         )
     if notes:
         result.warn(
@@ -297,22 +291,24 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Cu
     curves = [c for c in curves if c.length > 0]
     if not curves:
         raise Unsupported("no_cut_geometry", "This drawing has no lines to cut.")
-    return curves, bool(notes or text or unseen or shapes)
+    return curves, others, bool(notes or text or hidden)
 
 
-def _is_engraving(layer: str) -> bool:
-    if MARK_LAYER.search(layer):
-        return True
-    return bool(MARKING_LAYER.search(layer)) and not BEND_LAYER.search(layer)
-
-
-def _is_shape(entity: DXFEntity) -> bool:
-    """Whether one entity is a closed outline by itself, so it could be a cutout."""
-    if entity.dxftype() in FILLED | {"CIRCLE", "ELLIPSE", "SOLID", "TRACE"}:
-        return True
-    return entity.dxftype() in CURVES and bool(
-        getattr(entity, "is_closed", False) or getattr(entity, "closed", False)
-    )
+def _outlines(entity: DXFEntity, layer: str, scale: float) -> list[Curve]:
+    """The lines of something left out, to see whether it may matter."""
+    kind = entity.dxftype()
+    if kind in FILLED:
+        paths = ezdxf.path.from_hatch(entity)
+        drawn = [np.array([tuple(p) for p in path.flattening(1e-3 / scale)]) for path in paths]
+        lines = [(np.vstack([points, points[:1]]) * scale, 0.0) for points in drawn if len(points)]
+    elif kind in CURVES:
+        try:
+            lines = list(_flatten(entity, scale))
+        except Unsupported:  # Such as a 3D mesh on a hidden layer.
+            return []
+    else:
+        return []
+    return [Curve(points[:, :2], length, layer) for points, length in lines]
 
 
 def _plain(kind: str) -> str:
@@ -320,23 +316,27 @@ def _plain(kind: str) -> str:
 
 
 def _explode(
-    entities: Iterable[DXFEntity], closed: Callable[[DXFEntity, str], bool]
-) -> Iterator[tuple[DXFEntity, str]]:
-    """Every entity with its layer, looking inside blocks unless they are `closed`."""
+    entities: Iterable[DXFEntity], left_out: Callable[[DXFEntity, str], str | None]
+) -> Iterator[tuple[DXFEntity, str, str | None]]:
+    """Every entity, also inside blocks, with its layer and why it is left out, if it is."""
     count = 0
-    stack = [(entity, entity.dxf.get("layer", "0"), 0) for entity in reversed(list(entities))]
+    stack = [(entity, entity.dxf.get("layer", "0"), 0, None) for entity in reversed(list(entities))]
     while stack:
-        entity, layer, depth = stack.pop()
+        entity, layer, depth, reason = stack.pop()
+        reason = reason or left_out(entity, layer)
         count += 1
         if count > MAX_ENTITIES:
             raise Unsupported("other", "This drawing is too detailed for an instant price.")
-        if entity.dxftype() != "INSERT" or depth >= MAX_NESTING or closed(entity, layer):
-            yield entity, layer
+        if entity.dxftype() != "INSERT" or depth >= MAX_NESTING:
+            yield entity, layer, reason
             continue
         copies = entity.dxf.get("row_count", 1) * entity.dxf.get("column_count", 1)
         if copies > MAX_ENTITIES:
             raise Unsupported("other", "This drawing is too detailed for an instant price.")
         block = entity.block()
+        if reason and (block is None or block.block.is_xref):
+            yield entity, layer, reason
+            continue
         if block is None or block.block.is_xref:
             raise Unsupported(
                 "ignored_entities",
@@ -351,11 +351,11 @@ def _explode(
                 )
             )
             if failed:
-                yield entity, layer
+                yield entity, layer, reason
             for child in children:
                 own = child.dxf.get("layer", "0")
                 # Layer 0 inside a block means "whatever layer the block is on".
-                stack.append((child, layer if own == "0" else own, depth + 1))
+                stack.append((child, layer if own == "0" else own, depth + 1, reason))
                 if len(stack) > MAX_ENTITIES:
                     raise Unsupported("other", "This drawing is too detailed for an instant price.")
 
@@ -400,7 +400,11 @@ def _flatten(entity: DXFEntity, scale: float) -> Iterator[tuple[np.ndarray, floa
 
 
 def _measure(
-    curves: list[Curve], bend_curves: list[Curve], annotated: bool, result: Analysis
+    curves: list[Curve],
+    bend_curves: list[Curve],
+    others: list[Curve],
+    annotated: bool,
+    result: Analysis,
 ) -> None:
     loops = _loops(_without_duplicates(curves, result), result)
     if not loops:
@@ -410,6 +414,7 @@ def _measure(
         )
     part = _nest(loops)
     _check_border(part, annotated, result)
+    _check_left_out(part, others, result)
     result.area = part.area
     result.cut_length = sum(loop.length for loop in loops)
     result.cut_starts = len(loops)
@@ -613,6 +618,40 @@ def _check_border(part: Polygon, annotated: bool, result: Analysis) -> None:
     )
 
 
+def _check_left_out(part: Polygon, others: list[Curve], result: Analysis) -> None:
+    """Never price a part without something that may be a cutout or a bend.
+
+    That is anything on a bend layer, any closed shape, and any line that runs from edge to edge.
+    """
+    metal = part.buffer(-2e-3)  # An outline drawn again on another layer doesn't count.
+    middle = Polygon(part.exterior).buffer(-0.02)
+    shapely.prepare(metal)
+    # Meet at 0.001 in, so that a square drawn as four lines is one closed shape.
+    lines = [LineString(np.round(c.points, 3)) for c in others]
+    if not any(metal.intersects(line) for line in lines):
+        return
+    suspects = [line for c, line in zip(others, lines, strict=True) if BEND_LAYER.search(c.layer)]
+    merged = shapely.line_merge(MultiLineString([line for line in lines if line.length > 0]))
+    for line in shapely.get_parts(merged):
+        ends = shapely.points(shapely.get_coordinates(line)[[0, -1]])
+        if line.is_closed or not middle.intersects(ends).any():
+            suspects.append(line)
+    for line in suspects:
+        if metal.intersects(line):
+            raise Unsupported(
+                "ignored_entities",
+                "This drawing has a filled area, or lines on a hidden or construction layer, that "
+                "may be a cutout or a bend. Move cutouts to the outline's layer and bend lines to "
+                "a layer named BEND, and delete the rest.",
+                _at(metal.intersection(line).representative_point().coords[0]),
+            )
+    result.warn(
+        "ignored_entities",
+        "warning",
+        "There are construction lines on the part that won't be cut or bent.",
+    )
+
+
 def _direction(layer: str) -> str | None:
     if layer.lower() == "iv_bend":  # Inventor's name for bends up. Down is IV_BEND_DOWN.
         return "up"
@@ -654,13 +693,14 @@ def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
 
 def _join_dashes(spans: list[list[float]]) -> list[list[float]]:
     """Join the dashes of one bend, but not two tabs that happen to bend on the same line."""
-    # A gap in a dashed line is shorter than its longest dash. Two dots can be further apart than
-    # they are long.
     longest = max(high - low for low, high in spans)
-    joined = [spans[0]]
+    joined, last = [spans[0]], spans[0][1] - spans[0][0]
     for low, high in spans[1:]:
-        if low - joined[-1][1] <= longest:
+        # A gap in a dashed line is shorter than the dashes beside it, except between two dots.
+        beside = max(last, high - low)
+        if low - joined[-1][1] <= (longest if beside < DOT else beside):
             joined[-1][1] = max(joined[-1][1], high)
         else:
             joined.append([low, high])
+        last = high - low
     return joined
