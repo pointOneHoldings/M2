@@ -14,6 +14,7 @@ import type {
   SavedQuote,
 } from "@/contracts/pricing";
 import { db, parts, quoteCosts, quotes, type Queryable } from "@/db";
+import { env } from "@/server/env";
 import { loadCatalog, type Catalog } from "./catalog";
 import { estimate, evaluate } from "./engine";
 import { checkPart, checkServiceForPart, checkStock, offersFor, processOf } from "./rules";
@@ -60,6 +61,10 @@ const NO_RATES: ConfigurationIssue = {
   resolution: "custom_quote",
 };
 
+/** Made-up rates must never sell a real part. Admins still see estimates from them. */
+const hasRealRates = ({ card }: Catalog) =>
+  !card.placeholder || env().NODE_ENV !== "production" || env().ALLOW_STAND_INS;
+
 function price(
   { configuration, quantity, measuredAt }: PriceInput,
   part: MeasuredPart | undefined,
@@ -84,7 +89,7 @@ function price(
       resolution: "fix",
     });
   }
-  if (!catalog) return stop(NO_RATES);
+  if (!catalog || !hasRealRates(catalog)) return stop(NO_RATES);
   return evaluate(analysis, configuration, quantity, catalog);
 }
 
@@ -183,7 +188,7 @@ export async function getPartOptions(input: PartRef): Promise<PartOptions | null
   if (!catalog) return { process, blocked: [NO_RATES], materials: [], services: [] };
 
   const offers = offersFor(analysis, catalog);
-  const partIssues = checkPart(analysis);
+  const partIssues = hasRealRates(catalog) ? checkPart(analysis) : [NO_RATES];
   const [partIssue] = partIssues;
   const stock = partIssue ? null : checkStock(analysis, offers);
 

@@ -43,7 +43,11 @@ export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
       ? analysis.tube !== null
       : analysis.flatSizeIn !== null && analysis.areaSqIn !== null);
   const bendsMissing = analysis.kind === "bent" && analysis.bends.length === 0;
-  if (analysis.kind === "unsupported" || !measured || bendsMissing) {
+  // Without these, nobody knows whether the press brake can hold the part.
+  const bendsUnchecked = analysis.bends.some(
+    ({ flangeIn, cutoutDistanceIn }) => flangeIn === undefined || cutoutDistanceIn === undefined,
+  );
+  if (analysis.kind === "unsupported" || !measured || bendsMissing || bendsUnchecked) {
     return [issue("unsupported_part", "This part needs a quote from our team.", "custom_quote")];
   }
   return [];
@@ -102,6 +106,20 @@ function stockProblems(analysis: PartAnalysis, offer: StockOffer, angles: (numbe
           add(
             "bend_not_available",
             `The sharpest bend turns ${inches(sharpest)}°. In ${name} we bend up to ${inches(rate.maxBendAngleDeg!)}°.`,
+          );
+        const flange = Math.min(...analysis.bends.map((bend) => bend.flangeIn!));
+        if (flange < rate.minFlangeIn! - LIMIT_TOLERANCE_IN)
+          add(
+            "flange_too_short",
+            `The shortest flange is ${inches(flange)} in from its bend line. In ${name} it has to be at least ${inches(rate.minFlangeIn!)} in.`,
+          );
+        const cutout = Math.min(...analysis.bends.map((bend) => bend.cutoutDistanceIn ?? Infinity));
+        if (cutout < rate.minCutoutToBendIn! - LIMIT_TOLERANCE_IN)
+          add(
+            "cutout_near_bend",
+            cutout === 0
+              ? "A cutout crosses a bend line."
+              : `A cutout is ${inches(cutout)} in from a bend line. In ${name} it has to be at least ${inches(rate.minCutoutToBendIn!)} in away.`,
           );
         const roundest = Math.max(...analysis.bends.map((bend) => bend.insideRadiusIn ?? 0));
         if (roundest > rate.maxBendRadiusIn! + LIMIT_TOLERANCE_IN)
@@ -171,6 +189,8 @@ function noStockFits(
     too_small: `This part is smaller than we can cut from any of ${materials}.`,
     hole_too_small: `The smallest cutout is too small for all of ${materials}.`,
     bend_not_available: `We can't make these bends in any of ${materials}.`,
+    flange_too_short: `A flange is too short to bend in any of ${materials}.`,
+    cutout_near_bend: `A cutout is too close to a bend for all of ${materials}.`,
     bend_too_long: `The longest bend is too long for all of ${materials}.`,
   };
   return issue(

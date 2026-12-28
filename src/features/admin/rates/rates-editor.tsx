@@ -18,7 +18,7 @@ const SETTINGS = [
   { name: "minOrder", label: "Minimum order", unit: "$" },
   { name: "reviewOrder", label: "Review orders from", unit: "$", hint: "Blank reviews none" },
   { name: "productionDays", label: "Production days" },
-  { name: "quoteValidDays", label: "Prices valid for", unit: "days" },
+  { name: "quoteValidDays", label: "Prices valid for", unit: "days", hint: "60 at most" },
 ] as const;
 
 const SHIPPING = [
@@ -256,7 +256,7 @@ export function RatesEditor({
           onChange={(event) => set({ note: event.target.value })}
         />
         <Checkbox
-          label="Some of these are still placeholder numbers"
+          label="Some of these are still placeholder numbers. The live site shows no instant prices until you clear this."
           checked={draft.placeholder}
           onChange={(event) => set({ placeholder: event.target.checked })}
         />

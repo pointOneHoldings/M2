@@ -90,6 +90,17 @@ export const cadBendSchema = z.object({
   insideRadiusIn: length.nullable().describe("null when unknown, as with DXF bend lines"),
   lengthIn: positiveLength.describe("Length along the bend line"),
   direction: z.enum(["up", "down"]).nullable(),
+  flangeIn: positiveLength
+    .optional()
+    .describe(
+      "Shortest flange beside the bend, on the flat pattern: square to the bend's centre line, on both sides and along its whole length, to the part's outer edge or the next bend's centre line. Leave out when it can't be measured, and the part goes to a custom quote.",
+    ),
+  cutoutDistanceIn: length
+    .nullable()
+    .optional()
+    .describe(
+      "Shortest distance on the flat pattern from the bend's centre line to a cutout inside the part. 0 when a cutout crosses the bend, null when there are no cutouts. Leave out when it can't be measured, and the part goes to a custom quote.",
+    ),
 });
 
 export const cadHoleSchema = z.object({

@@ -51,7 +51,8 @@ export default async function AdminPage() {
           )}
           {card?.placeholder && (
             <p className="mt-2 text-sm text-danger">
-              Some of these rates are placeholders. Replace them before you sell anything.
+              Some of these rates are placeholders, so the live site sends every part to a custom
+              quote. Replace them, then clear the placeholder box on the rates page.
             </p>
           )}
           {unrated > 0 && (

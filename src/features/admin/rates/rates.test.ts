@@ -101,6 +101,8 @@ test("mistakes are named where they were made", () => {
       maxBendLengthIn: "",
       maxBendAngleDeg: "",
       maxBendRadiusIn: "",
+      minFlangeIn: "",
+      minCutoutToBendIn: "",
     }),
   ).toEqual({});
 });

@@ -20,6 +20,8 @@ export type ConfigurationIssueCode =
   | "bend_not_available"
   | "bend_angle_missing"
   | "bend_too_long"
+  | "flange_too_short"
+  | "cutout_near_bend"
   | "service_not_available"
   | "below_cost";
 
