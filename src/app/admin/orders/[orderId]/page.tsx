@@ -28,7 +28,9 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
         <p className="mt-1 text-muted">
           {STATUS_LABELS[order.status]}
           {order.estimatedShipDate &&
-            ` · due to ship ${formatDate(order.estimatedShipDate)}`} ·{" "}
+            order.status !== "refunded" &&
+            ` · due to ship ${formatDate(order.estimatedShipDate)}`}{" "}
+          ·{" "}
           <a href={`mailto:${order.contactEmail}`} className="text-accent underline">
             {order.contactEmail}
           </a>
@@ -36,22 +38,26 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
       </header>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
-          <Card>
-            <h2 className="mb-2 font-semibold">Emails</h2>
-            <ul className="space-y-1 text-sm">
-              {emails.map((email) => (
-                <li key={email.id}>
-                  {email.subject}, to {email.to}:{" "}
-                  {email.sentAt ? (
-                    <span className="text-muted">sent {formatDate(email.sentAt)}</span>
-                  ) : (
-                    <span className="text-danger">not sent{email.error && `. ${email.error}`}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {emails.some((email) => !email.sentAt) && <SendEmailsAgain orderId={order.id} />}
-          </Card>
+          {emails.length > 0 && (
+            <Card>
+              <h2 className="mb-2 font-semibold">Emails</h2>
+              <ul className="space-y-1 text-sm">
+                {emails.map((email) => (
+                  <li key={email.id}>
+                    {email.subject}, to {email.to}:{" "}
+                    {email.sentAt ? (
+                      <span className="text-muted">sent {formatDate(email.sentAt)}</span>
+                    ) : (
+                      <span className="text-danger">
+                        not sent{email.error && `. ${email.error}`}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {emails.some((email) => !email.sentAt) && <SendEmailsAgain orderId={order.id} />}
+            </Card>
+          )}
           {jobOpen && (
             <Card>
               <h2 className="mb-2 font-semibold">Shop job</h2>
@@ -95,7 +101,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           </Card>
         </div>
         <div className="space-y-6">
-          <Card className="empty:hidden">
+          <Card className="has-[>div:empty]:hidden">
             <AdminControls
               orderId={order.id}
               status={order.status}

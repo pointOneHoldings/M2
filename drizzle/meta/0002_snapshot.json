@@ -1,5 +1,5 @@
 {
-  "id": "8ffe3bc5-7fcc-41ed-bae3-bdc4963722d7",
+  "id": "ac564502-bbf9-493b-bbd5-16767986c8da",
   "prevId": "9115b161-b7d4-456e-8b62-f0b52f60b073",
   "version": "7",
   "dialect": "postgresql",
@@ -2139,7 +2139,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {
@@ -2244,7 +2244,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {
@@ -2969,7 +2969,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {

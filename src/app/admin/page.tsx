@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card } from "@/components/ui";
@@ -63,9 +64,9 @@ export default async function AdminPage() {
             {orders.unsent.length > 0 && (
               <li>
                 <Link href={`/admin/orders/${orders.unsent[0]}`} className="text-accent underline">
-                  {orders.unsent.length} with an email
+                  {plural(orders.unsent.length, "order")}
                 </Link>{" "}
-                that wasn’t sent
+                with an email that wasn’t sent
               </li>
             )}
           </ul>

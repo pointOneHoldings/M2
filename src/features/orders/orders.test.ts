@@ -33,7 +33,7 @@ import {
 import { deliverEmails } from "./outbox";
 import { closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
 import { checkoutSchema, placeOrder } from "./place-order";
-import { countWaitingOrders, getOrder, listOrders } from "./queries";
+import { countWaitingOrders, getOrderForAdmin, getOrder, listOrders } from "./queries";
 import { checkoutSessionParams, paymentIn, stripe } from "./stripe";
 
 vi.mock("@/server/email", () => ({ sendEmail: vi.fn() }));
@@ -223,6 +223,13 @@ test("sessions that aren't ours or aren't paid change nothing", async () => {
     event("checkout.session.completed", { ...paidSession(order), client_reference_id: "shop-2" }),
   );
   expect((await reload(order.id)).status).toBe("pending_payment");
+});
+
+test("updates from the same moment show in the order they happened", async () => {
+  const { order } = await newOrder();
+  await pay(order);
+  const { events } = (await getOrderForAdmin(order.id))!;
+  expect(events.map(({ status }) => status)).toEqual(["in_production", "paid", "pending_payment"]);
 });
 
 test("a failed email goes out later, once, and holds nothing else up", async () => {

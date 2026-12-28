@@ -265,6 +265,12 @@ export const orderItems = pgTable(
 );
 
 /** The order's history. Rows marked visible make up the customer's status page. */
+/** Keeps rows saved in one transaction in order, which `now()` gives the same time. */
+const savedAt = () =>
+  time("created_at")
+    .notNull()
+    .default(sql`clock_timestamp()`);
+
 export const orderEvents = pgTable(
   "order_events",
   {
@@ -276,7 +282,7 @@ export const orderEvents = pgTable(
     message: text("message").notNull(),
     visibleToCustomer: boolean("visible_to_customer").notNull().default(false),
     actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
+    createdAt: savedAt(),
   },
   (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
 );
@@ -292,7 +298,7 @@ export const shipments = pgTable(
     trackingNumber: text("tracking_number").notNull(),
     shippedAt: time("shipped_at").notNull(),
     deliveredAt: time("delivered_at"),
-    createdAt: createdAt(),
+    createdAt: savedAt(),
   },
   (t) => [index("shipments_order_idx").on(t.orderId)],
 );
@@ -327,7 +333,7 @@ export const orderEmails = pgTable(
     retryUntil: time("retry_until")
       .notNull()
       .default(sql`now() + interval '1 day'`),
-    createdAt: createdAt(),
+    createdAt: savedAt(),
   },
   (t) => [
     index("order_emails_order_idx").on(t.orderId),
