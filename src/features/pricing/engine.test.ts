@@ -215,9 +215,11 @@ test("a price is never below cost", () => {
   expect(breaks.map(({ quantity }) => quantity)).toEqual([1, 2, 10, 50]);
 });
 
-test("a total too large for the database goes to a person", () => {
-  const dear = catalog({ sheets: [sheet(QUARTER, 0.25, { materialPerSqFt: 1000 })] });
-  expect(issues(read(flat), onSheet(), 100_000, dear)).toEqual(["below_cost:custom_quote"]);
+test("a price too large for the database goes to a person", () => {
+  const dear = catalog({
+    sheets: [sheet(QUARTER, 0.25, { materialPerSqFt: 100_000, setup: 1e8 })],
+  });
+  expect(issues(read(flat), onSheet(), 1, dear)).toEqual(["below_cost:custom_quote"]);
 });
 
 test("parts that can't be measured are never priced", () => {

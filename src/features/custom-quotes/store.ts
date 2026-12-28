@@ -16,8 +16,6 @@ import { describeConfiguration } from "@/features/pricing";
 import type { Answer } from "./schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** The largest total that fits in the database. */
-const MAX_TOTAL_CENTS = 2_147_483_647;
 
 export const REQUEST_TABS = {
   open: { label: "To answer", statuses: ["new", "in_review"] },
@@ -128,7 +126,6 @@ export async function answerRequest(
 ): Promise<{ sent: Sent } | { error: string }> {
   const { configuration, quantity, unitPriceCents } = answer;
   const totalCents = unitPriceCents * quantity;
-  if (totalCents > MAX_TOTAL_CENTS) return { error: "The total is too large for one order" };
 
   return db().transaction(async (tx) => {
     const [request] = await tx

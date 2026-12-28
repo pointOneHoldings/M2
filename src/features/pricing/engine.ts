@@ -13,8 +13,8 @@ import type { Catalog, ServiceOffer, StockOffer } from "./catalog";
 import { checkBends, checkPart, checkServices, checkStock, offersFor, processOf } from "./rules";
 
 const SQ_IN_PER_SQ_FT = 144;
-/** The largest total that fits in the database, about $21 million. */
-const MAX_TOTAL_CENTS = 2_147_483_647;
+/** The largest unit price that fits in the database, about $21 million. */
+const MAX_UNIT_CENTS = 2_147_483_647;
 
 /** Area a coating covers: both faces of a sheet part, or the outside of a tube. */
 function coatedSqFt(analysis: PartAnalysis) {
@@ -176,7 +176,7 @@ export function evaluate(
   const priceAt = (count: number) => priceFor(analysis, offer, services, count, catalog.card);
 
   const { unitPriceCents, breakdown } = priceAt(quantity);
-  if (unitPriceCents === null || unitPriceCents * quantity > MAX_TOTAL_CENTS) {
+  if (unitPriceCents === null || unitPriceCents > MAX_UNIT_CENTS) {
     return unavailable({
       code: "below_cost",
       message: "This quantity needs a quote from our team.",

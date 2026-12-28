@@ -105,9 +105,6 @@ test("an answer needs real materials, services and options", async () => {
   expect(
     await configured({ services: [{ serviceId: "powder-coat", optionId: null }] }),
   ).toHaveProperty("error");
-  expect(
-    await answerRequest(requestId, { ...answer, quantity: 100_000, unitPriceCents: 1e8 }),
-  ).toHaveProperty("error");
 });
 
 test("a note marks a new request as in review, but doesn't reopen an old one", async () => {
