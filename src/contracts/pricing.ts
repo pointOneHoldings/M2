@@ -4,6 +4,7 @@
  * Money is whole cents. `CostBreakdown` holds MachineTop's charges and our margin: it is
  * stored with the quote for admins and must never be sent to a customer.
  */
+import type { TubeProfile } from "./cad";
 import type { PartConfiguration } from "./configuration";
 
 /** Quantities the configurator shows prices for, as on SendCutSend. */
@@ -72,4 +73,40 @@ export type CostBreakdown = {
   unitCost: number;
   margin: number;
   quantityDiscount: number;
+};
+
+/** What the store offers, checked against one part. Safe for the browser: it has no rates. */
+export type PartOptions = {
+  process: "sheet" | "tube";
+  materials: OptionMaterial[];
+  services: OptionService[];
+};
+
+export type OptionMaterial = {
+  id: string;
+  category: string;
+  name: string;
+  grade: string;
+  description: string;
+  stock: OptionStock[];
+};
+
+export type OptionStock = {
+  id: string;
+  label: string;
+  /** Why this part can't be made from it, or null when it can. */
+  issue: ConfigurationIssue | null;
+} & (
+  | { process: "sheet"; thicknessIn: number }
+  | { process: "tube"; profile: TubeProfile; widthIn: number; heightIn: number; wallIn: number }
+);
+
+export type OptionService = {
+  id: string;
+  kind: "service" | "finish";
+  name: string;
+  description: string;
+  options: { id: string; name: string; hex?: string }[];
+  preselected: boolean;
+  issue: ConfigurationIssue | null;
 };
