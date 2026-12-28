@@ -7,6 +7,7 @@ import type { PartConfiguration } from "@/contracts/configuration";
 import { quantitySchema } from "@/contracts/configuration";
 import type { PartOptions } from "@/contracts/pricing";
 import { addToCart } from "@/features/cart/actions";
+import type { QuoteRequestSummary } from "@/features/custom-quotes";
 import type { ReadyPart } from "@/features/parts/part";
 import {
   bendsAreComplete,
@@ -16,11 +17,10 @@ import {
   type Choices,
 } from "./choices";
 import { CustomQuoteForm } from "./custom-quote-form";
-import { FinishStep, MaterialStep, MethodStep, ServicesStep } from "./option-steps";
+import { FinishStep, MaterialStep, MethodStep, ServicesStep, StockSelect } from "./option-steps";
 import { PartViewer } from "./part-viewer";
 import { PricePanel } from "./price-panel";
 import { STEP_HEADING, StepBar, type Step } from "./step-bar";
-import type { QuoteRequestSummary } from "./queries";
 import { saveChoices } from "./actions";
 import { usePrice } from "./use-price";
 
@@ -64,6 +64,7 @@ export function Configurator({
   const searchParams = useSearchParams();
   const [choices, setChoices] = useState(() => initialChoices(analysis, options, saved));
   const [quantityText, setQuantityText] = useState(String(initialQuantity));
+  const [firstStep] = useState(() => (saved ? "material" : "method"));
   const [cartError, setCartError] = useState<string>();
   const [adding, startAdding] = useTransition();
   const [, startSaving] = useTransition();
@@ -81,7 +82,9 @@ export function Configurator({
     if (id === "finish") return chosen !== null && bendsAreComplete(choices);
     return true;
   };
-  const step = STEPS.find(({ id }) => id === requested && canOpen(id)) ?? STEPS[saved ? 1 : 0];
+  const step =
+    STEPS.find(({ id }) => id === requested && canOpen(id)) ??
+    STEPS.find(({ id }) => id === firstStep)!;
   const askingForQuote = customQuoteOnly || requested === "quote";
   const unpriceable =
     live.current && live.price?.status === "unavailable"
@@ -160,6 +163,7 @@ export function Configurator({
           reasons={(customQuoteOnly ? options.blocked : unpriceable).map(({ message }) => message)}
           contact={contact}
           request={request}
+          material={<StockSelect options={options} choices={choices} onChange={change} />}
           onBack={customQuoteOnly ? null : () => goTo(step.id)}
         />
       </div>

@@ -6,6 +6,8 @@ export type PartView = {
   id: string;
   name: string;
   format: CadFormat;
+  /** Gone from the library, though a cart may still hold it. */
+  removed: boolean;
   configuration: PartConfiguration | null;
   /** Null when there is no preview, such as the outline of a tube. */
   glbUrl: string | null;

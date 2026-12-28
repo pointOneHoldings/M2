@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button, buttonClass, Card, ErrorText, Field } from "@/components/ui";
 import type { PartConfiguration } from "@/contracts/configuration";
+import type { QuoteRequestSummary } from "@/features/custom-quotes";
+import { requestCustomQuote } from "@/features/custom-quotes/request-action";
 import { messageOf } from "@/features/parts/client";
-import { requestCustomQuote } from "./actions";
 import { STEP_HEADING } from "./step-bar";
-import type { QuoteRequestSummary } from "./queries";
 
 export function CustomQuoteForm({
   partId,
@@ -17,6 +17,7 @@ export function CustomQuoteForm({
   reasons,
   contact,
   request,
+  material = null,
   onBack,
 }: {
   partId: string;
@@ -27,6 +28,8 @@ export function CustomQuoteForm({
   contact: { name: string; email: string };
   /** The one already sent for this part, if any. */
   request: QuoteRequestSummary | null;
+  /** Picks the material, for a file we could read. */
+  material?: ReactNode;
   /** Null when an instant price isn't possible, so there is nothing to go back to. */
   onBack: (() => void) | null;
 }) {
@@ -128,13 +131,18 @@ export function CustomQuoteForm({
             defaultValue={quantity}
             required
           />
+          {material}
           <label className="block text-sm font-medium">
             What should we know?
             <textarea
               name="message"
               rows={4}
               maxLength={2000}
-              placeholder="Material, finish, deadline, or what the part is for"
+              placeholder={
+                material
+                  ? "Finish, deadline, or what the part is for"
+                  : "Material, thickness, finish, deadline, or what the part is for"
+              }
               className="mt-1.5 block w-full rounded-md border border-line bg-surface p-3 text-base font-normal"
             />
           </label>

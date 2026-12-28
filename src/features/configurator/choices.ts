@@ -49,7 +49,8 @@ export function initialChoices(
         }));
   return {
     materialId: found?.material.id ?? null,
-    stockId: found && !found.stock.issue ? found.stock.id : null,
+    // When the whole part is blocked, a choice still says what to quote.
+    stockId: found && (!found.stock.issue || options.blocked.length > 0) ? found.stock.id : null,
     bends,
     services,
   };

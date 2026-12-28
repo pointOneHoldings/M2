@@ -2,7 +2,8 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import type { LengthUnit } from "@/contracts/cad";
-import { customQuoteRequests, db, files, parts, quotes } from "@/db";
+import { db, files, parts, quotes } from "@/db";
+import { openQuoteRequest } from "@/features/custom-quotes";
 import { readCadFile } from "@/server/cad-reader";
 import { confirmPreview, confirmUpload, downloadUrl, startUpload } from "@/server/files";
 import { storage } from "@/server/storage";
@@ -15,8 +16,10 @@ export type AnalysisProblem =
   | "not_found"
   /** The file never arrived. */
   | "not_uploaded"
-  /** New units would change the size behind a price or an open quote request. */
+  /** New units would change the size behind a price. */
   | "already_quoted"
+  /** Or the size that someone is pricing now. */
+  | "quote_requested"
   /** The file couldn't be read with new units, so the part was left as it was. */
   | "units_failed";
 
@@ -39,7 +42,7 @@ export async function analyzePart(input: {
   if (!source?.sizeBytes) return "not_uploaded";
 
   const claim = await claimAnalysis({ partId, ownerId, units });
-  if (claim === "already_quoted") return claim;
+  if (typeof claim === "string") return claim;
   if (!claim) return (await getPart({ partId, ownerId })) ?? "not_found";
 
   const { before, startedAt } = claim;
@@ -81,7 +84,8 @@ function claimAnalysis(input: { partId: string; ownerId: string; units?: LengthU
         .from(quotes)
         .where(eq(quotes.partId, part.id))
         .limit(1);
-      if (quote || (await openQuoteRequest(part.id, tx))) return "already_quoted";
+      if (quote) return "already_quoted";
+      if (await openQuoteRequest(part.id, tx)) return "quote_requested";
     }
 
     const startedAt = new Date();
@@ -96,21 +100,6 @@ function claimAnalysis(input: { partId: string; ownerId: string; units?: LengthU
       .where(eq(parts.id, part.id));
     return { before: part, startedAt };
   });
-}
-
-/** The custom quote request a person still has to answer, if there is one. */
-export async function openQuoteRequest(partId: string, tx: Pick<ReturnType<typeof db>, "select">) {
-  const [request] = await tx
-    .select({ id: customQuoteRequests.id })
-    .from(customQuoteRequests)
-    .where(
-      and(
-        eq(customQuoteRequests.partId, partId),
-        inArray(customQuoteRequests.status, ["new", "in_review"]),
-      ),
-    )
-    .limit(1);
-  return request ?? null;
 }
 
 type Measured = Pick<

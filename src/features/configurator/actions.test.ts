@@ -10,7 +10,8 @@ import { getCurrentUser, type CurrentUser } from "@/server/session";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import unsupported from "../../../contracts/cad-reader/examples/response.unsupported-step.json";
 import { emptyDatabase } from "../../../tests/empty-database";
-import { requestCustomQuote, saveChoices } from "./actions";
+import { requestCustomQuote } from "@/features/custom-quotes/request-action";
+import { saveChoices } from "./actions";
 
 vi.mock("next/cache");
 vi.mock("@/server/session", async (original) => ({
@@ -171,4 +172,17 @@ test("nobody can ask about someone else's part", async () => {
   signInAs(stranger);
   const input = { partId, configuration: null, quantity: 1, ...contact };
   expect(await requestCustomQuote(input)).toHaveProperty("error");
+});
+
+test("a request waits until the part is measured, and works for a file nobody could read", async () => {
+  const { id: partId } = await newPart();
+  const input = { partId, configuration: null, quantity: 1, ...contact };
+  const setStatus = (status: "analyzing" | "failed") =>
+    db().update(parts).set({ status }).where(eq(parts.id, partId));
+  await setStatus("analyzing");
+  expect(await requestCustomQuote(input)).toEqual({
+    error: expect.stringContaining("still measuring"),
+  });
+  await setStatus("failed");
+  expect(await requestCustomQuote(input)).toHaveProperty("requestId");
 });

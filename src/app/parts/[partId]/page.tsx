@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { quantitySchema } from "@/contracts/configuration";
 import { getCartItem } from "@/features/cart";
 import { Configurator } from "@/features/configurator/configurator";
 import { CustomQuoteForm } from "@/features/configurator/custom-quote-form";
-import { latestQuoteRequest } from "@/features/configurator/queries";
+import { latestQuoteRequest } from "@/features/custom-quotes";
 import { LibraryPart } from "@/features/parts/library-part";
 import { getPart, parsePartId } from "@/features/parts/queries";
 import { getPartOptions } from "@/features/pricing";
@@ -24,8 +24,15 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
   const partId = parsePartId((await params).partId);
   const { quantity, item } = searchSchema.parse(await searchParams);
   const user = await getCurrentUser();
-  const part = partId && user && (await getPart({ partId, ownerId: user.id }));
+  if (!partId || !user) notFound();
+  const [part, cartItem, request] = await Promise.all([
+    getPart({ partId, ownerId: user.id, evenIfRemoved: true }),
+    item ? getCartItem(item) : null,
+    latestQuoteRequest(partId, user.id),
+  ]);
   if (!part) notFound();
+  const editing = cartItem?.partId === partId ? cartItem : null;
+  if (part.removed && !editing) redirect("/parts");
 
   const heading = (
     <div>
@@ -38,10 +45,6 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
   const options =
     part.status === "ready" ? await getPartOptions({ partId, ownerId: user.id }) : null;
   const contact = user.isGuest ? { name: "", email: "" } : { name: user.name, email: user.email };
-  const [cartItem, request] = await Promise.all([
-    item ? getCartItem(item) : null,
-    latestQuoteRequest(partId, user.id),
-  ]);
   if (part.status !== "ready" || !options)
     return (
       <div className="space-y-6">
@@ -64,7 +67,6 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
       </div>
     );
 
-  const editing = cartItem?.partId === partId ? cartItem : null;
   // A person's quote has nothing to choose, so editing its line starts from the part instead.
   const quoted = editing?.configuration.process === "custom" ? null : editing?.configuration;
   return (

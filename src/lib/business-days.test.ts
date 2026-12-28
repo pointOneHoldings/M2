@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addBusinessDays } from "./dates";
+import { addBusinessDays } from "./business-days";
 
 const day = (from: string, days: number) =>
   addBusinessDays(new Date(from), days).toISOString().slice(0, 10);

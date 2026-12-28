@@ -15,6 +15,10 @@ const PROBLEMS: Record<AnalysisProblem, { status: number; error: string }> = {
     status: 409,
     error: "This part already has a price in these units. Upload the file again to change them.",
   },
+  quote_requested: {
+    status: 409,
+    error: "We're pricing this part in these units. Upload the file again to change them.",
+  },
   units_failed: {
     status: 502,
     error: "We couldn't change the units just now, so the size is as it was. Please try again.",

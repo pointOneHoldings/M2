@@ -4,7 +4,6 @@ import type { OptionStock, PartOptions } from "@/contracts/pricing";
 import bentStep from "../../../contracts/cad-reader/examples/response.bent-step.json";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { initialChoices, stockForMaterial, toConfiguration } from "./choices";
-import { addWeekdays } from "./ship-date";
 
 function analysisOf(sample: unknown): PartAnalysis {
   const response = cadResponseSchema.parse(sample);
@@ -109,8 +108,21 @@ test("bends are sent only when the customer had to choose them, and only once co
   expect(initialChoices(bentDrawing, options, complete).bends).toEqual(bends);
 });
 
-test("ship dates skip weekends", () => {
-  const friday = new Date("2027-01-01T12:00:00Z");
-  expect(addWeekdays(friday, 1).toISOString()).toBe("2027-01-04T12:00:00.000Z");
-  expect(addWeekdays(friday, 6).toISOString()).toBe("2027-01-11T12:00:00.000Z");
+test("a part nobody can price instantly keeps the material the customer named", () => {
+  const issue = {
+    code: "unsupported_part" as const,
+    message: "Too large",
+    resolution: "custom_quote" as const,
+  };
+  const blocked = {
+    ...options,
+    materials: options.materials.map((material) => ({
+      ...material,
+      stock: material.stock.map((stock) => ({ ...stock, issue })),
+    })),
+  };
+  const { id } = blocked.materials[0].stock[0];
+  const saved = { process: "sheet" as const, sheetStockId: id, bends: null, services: [] };
+  expect(initialChoices(flatPart, blocked, saved).stockId).toBeNull();
+  expect(initialChoices(flatPart, { ...blocked, blocked: [issue] }, saved).stockId).toBe(id);
 });

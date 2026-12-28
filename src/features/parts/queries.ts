@@ -24,8 +24,15 @@ export const ownedPart = (partId: string, ownerId: string) =>
 export async function getPart(input: {
   partId: string;
   ownerId: string;
+  /** For a part that's gone from the library but may still be in the cart. */
+  evenIfRemoved?: boolean;
 }): Promise<PartView | null> {
-  const [row] = await db().select().from(parts).where(ownedPart(input.partId, input.ownerId));
+  const { partId, ownerId, evenIfRemoved } = input;
+  const owned = and(eq(parts.id, partId), eq(parts.ownerId, ownerId));
+  const [row] = await db()
+    .select()
+    .from(parts)
+    .where(evenIfRemoved ? owned : ownedPart(partId, ownerId));
   return row ? toPartView(row) : null;
 }
 
@@ -89,6 +96,7 @@ export function toPartView(row: PartRow): PartView {
     id: row.id,
     name: row.name,
     format: row.format,
+    removed: row.archivedAt !== null,
     configuration: row.configuration,
     glbUrl: previewUrl(row, "glb"),
     svgUrl: previewUrl(row, "svg"),

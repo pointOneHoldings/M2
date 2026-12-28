@@ -23,6 +23,9 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await page.getByText("1/4 in", { exact: true }).click();
   const price = page.getByRole("complementary", { name: "Price" });
   await expect(price).toContainText("each");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "How it's made" })).toBeVisible();
+  await page.goForward();
   const single = await price.getByText(/^\$[\d.]+each$/).innerText();
   await price.getByRole("button", { name: "Set quantity to 10", exact: true }).click();
   await expect(price.getByText(/for 10, before shipping/)).toBeVisible();
@@ -43,6 +46,22 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your parts" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("radio", { name: "3/8 in" })).toBeChecked();
+
+  // A part in the cart can still be edited after it's gone from the library.
+  await page.getByRole("button", { name: "Continue to services" }).click();
+  await page.getByRole("button", { name: "Continue to finishing" }).click();
+  await page.getByRole("button", { name: "Add to cart" }).click();
+  await page.getByRole("button", { name: "Continue as guest" }).click();
+  await expect(page.getByText("3/8 in")).toBeVisible();
+  await page.goto("/parts");
+  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
+  await page.goto("/cart");
+  await page.getByRole("link", { name: "Edit plate" }).click();
+  await expect(page.getByRole("radio", { name: "3/8 in" })).toBeChecked();
+  await page.goto(new URL(page.url()).pathname);
+  await expect(page).toHaveURL("/parts");
 });
 
 test("a tube only offers tube", async ({ page }) => {
@@ -72,6 +91,7 @@ test("a part we can't price asks for a custom quote, and others can't open it", 
   expect((await stranger.goto(page.url()))?.status()).toBe(404);
   await stranger.close();
 
+  await page.getByLabel("Material and thickness").selectOption({ label: "Mild steel A36, 1/4 in" });
   await page.getByLabel("Name").fill("Sam Rivera");
   await page.getByLabel("Email").fill("sam@example.com");
   await page.getByRole("button", { name: "Send request" }).click();

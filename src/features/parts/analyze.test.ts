@@ -121,7 +121,7 @@ test("units can't change while someone is working on a custom quote", async () =
     .insert(customQuoteRequests)
     .values({ ownerId, partId, quantity: 1, contactName: "Test", contactEmail: "a@example.com" })
     .returning();
-  expect(await analyzePart({ partId, ownerId, units: "mm" })).toBe("already_quoted");
+  expect(await analyzePart({ partId, ownerId, units: "mm" })).toBe("quote_requested");
   await db()
     .update(customQuoteRequests)
     .set({ status: "declined" })

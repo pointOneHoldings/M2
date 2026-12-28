@@ -2,11 +2,9 @@
 
 import type { ReactNode } from "react";
 import { ErrorText } from "@/components/ui";
-import { addWeekdays } from "./ship-date";
+import { addBusinessDays } from "@/lib/business-days";
+import { formatCents } from "@/lib/format";
 import type { usePrice } from "./use-price";
-
-const dollars = (cents: number) =>
-  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 const date = (value: Date) =>
   value.toLocaleDateString("en-US", {
@@ -109,12 +107,12 @@ function Priced({
     <div className="space-y-4">
       <div>
         <p className="text-3xl font-semibold tracking-tight tabular-nums">
-          {dollars(price.unitPriceCents)}
+          {formatCents(price.unitPriceCents)}
           <span className="ml-1 text-sm font-normal text-muted">each</span>
         </p>
         <p className="mt-1 text-sm tabular-nums">
-          {dollars(price.totalCents)} for {price.quantity.toLocaleString("en-US")}, before shipping
-          and tax
+          {formatCents(price.totalCents)} for {price.quantity.toLocaleString("en-US")}, before
+          shipping and tax
         </p>
       </div>
       <table className="w-full text-sm tabular-nums">
@@ -132,13 +130,13 @@ function Priced({
                   {row.quantity.toLocaleString("en-US")}
                 </button>
               </th>
-              <td className="py-1.5 text-right">{dollars(row.unitPriceCents)}</td>
+              <td className="py-1.5 text-right">{formatCents(row.unitPriceCents)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="text-sm text-muted">
-        Order today and it ships around {date(addWeekdays(new Date(), price.productionDays))}.
+        Order today and it ships around {date(addBusinessDays(new Date(), price.productionDays))}.
       </p>
     </div>
   );
