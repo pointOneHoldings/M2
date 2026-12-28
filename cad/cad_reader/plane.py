@@ -113,15 +113,18 @@ def _narrowest(ring: Polygon, width: float) -> float:
     gap = others - corners
     look(corners, others, ahead(gap, pointed[:, None]) & ahead(-gap, pointed[None]))
 
-    # From the middle of each side straight across, for a slit that tapers. Its tip doesn't count,
-    # or every leaf shape would be too narrow to cut.
+    # From the middle of each side straight across, for a slit that tapers. Only between long walls
+    # that don't meet: the tip of a leaf or a wedge is a corner, not a passage.
     middle = (start + side / 2)[:, None]
     across = inward @ inward.T
     with np.errstate(divide="ignore", invalid="ignore"):
         distance = ((start - middle) * inward).sum(-1) / across
     feet = middle + np.where(across < 0, distance, 0)[..., None] * inward[:, None]
     along = ((feet - start) * heading).sum(-1)
-    look(middle, feet, (across < -FACING) & (along >= 0) & (along <= side_length))
+    n = np.arange(len(start))
+    meet = np.isin((n[:, None] - n) % len(n), (1, len(n) - 1))
+    walls = (across < -FACING) & ~meet & (side_length[:, None] > 20 * np.abs(distance))
+    look(middle, feet, walls & (along >= 0) & (along <= side_length))
 
     # A blunt end does count: a short side between two walls that face each other.
     next_heading = np.roll(heading, -1, axis=0)

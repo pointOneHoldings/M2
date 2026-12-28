@@ -309,7 +309,7 @@ def _outlines(entity: DXFEntity, layer: str, scale: float) -> list[Curve]:
             lines = list(_flatten(entity, scale))
         except Unsupported:  # Such as a 3D mesh on a hidden layer.
             return []
-    elif kind in TEXT | HARMLESS | {"INSERT"}:
+    elif kind in TEXT | HARMLESS | {"INSERT", "IMAGE"}:
         return []
     else:
         raise Unsupported(
@@ -637,7 +637,7 @@ def _check_left_out(part: Polygon, others: list[Curve]) -> None:
     shapely.prepare(metal)
     for curve in others:
         line = LineString(curve.points)
-        if metal.intersects(line):
+        if line.length > 0 and metal.intersects(line):
             raise Unsupported(
                 "ignored_entities",
                 "This drawing has a filled area, or lines on a hidden or construction layer, that "

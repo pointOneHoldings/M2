@@ -288,6 +288,15 @@ disc = Point(0, 0).buffer(1, 64)
         (shapely.box(0, 0, 4, 2) - Polygon([(1.9, 0), (2.1, 0), (2, 1.97)]), 0.03),  # needle
         (shapely.box(0, 0, 9, 5) | shapely.box(0, 0, 20, 0.1) | shapely.box(10, -5, 20, 0.1), 0.1),
         (shapely.box(0, 0, 3, 3) | shapely.box(2.4, 2.2, 6, 6), 1.0),  # overlap at the corners
+        (Point(0, 4.975).buffer(5, 64) & Point(0, -4.975).buffer(5, 64), 0.05),
+        (affinity.scale(disc, 2, 0.1), 0.2),
+        (Polygon([(0, -0.15), (4, 0), (0, 0.15)]), 0.289),
+        (  # A slit that tapers to a rounded end counts from its middle.
+            shapely.box(-2, -1, 0, 1)
+            | Polygon([(0, -0.05), (2, -0.01), (2, 0.01), (0, 0.05)])
+            | Point(2, 0).buffer(0.01),
+            0.06,
+        ),
         (  # A leaf shape: its pointed tips aren't passages.
             Point(0, 0.75).buffer(1, 64) & Point(0, -0.75).buffer(1, 64),
             0.5,
@@ -557,6 +566,7 @@ def test_never_prices_without_a_possible_cutout_or_bend(read_dxf, draw, layer):
     [
         lambda s, a: s.add_circle((9, 9), 1, dxfattribs=a),  # beside the part
         lambda s, a: lines(s, SQUARE, **a),  # the outline again
+        lambda s, a: s.add_line((2, 1), (2, 1), dxfattribs=a),  # no length
         lambda s, a: fill(s, SQUARE),
         lambda s, a: s.add_line((2, 1), (2, 2), dxfattribs={"layer": "IV_TANGENT"}),
     ],
