@@ -24,7 +24,7 @@ const schema = z
     PAYMENT_DRIVER: z.enum(["local", "stripe"]),
     STRIPE_SECRET_KEY: optional,
     STRIPE_WEBHOOK_SECRET: optional,
-    STRIPE_TAX: z.enum(["on", "off"]).default("off"),
+    STRIPE_TAX: optional.pipe(z.enum(["on", "off"]).optional()),
     MACHINETOP_EMAIL: optional.pipe(z.email().optional()),
     /** Only for trying a production build on your own machine. */
     ALLOW_STAND_INS: z.stringbool().default(false),
@@ -42,6 +42,7 @@ const schema = z
         issue("STRIPE_SECRET_KEY", "Required when PAYMENT_DRIVER is stripe");
       if (!env.STRIPE_WEBHOOK_SECRET)
         issue("STRIPE_WEBHOOK_SECRET", "Required when PAYMENT_DRIVER is stripe");
+      if (!env.STRIPE_TAX) issue("STRIPE_TAX", "Choose on or off when PAYMENT_DRIVER is stripe");
     }
 
     // A real deployment must not run on the stand-ins.

@@ -51,13 +51,15 @@ export async function payWithTestCard(orderId: string) {
     .where(
       and(eq(orders.id, id), eq(orders.ownerId, user.id), eq(orders.status, "pending_payment")),
     );
-  if (order)
+  if (order) {
     await recordPayment({
       orderId: id,
       paymentIntentId: null,
       paidCents: order.totalCents,
       taxCents: 0,
     });
+    revalidatePath("/", "layout"); // The header counts what's in the cart.
+  }
   redirect(`/orders/${id}`);
 }
 
