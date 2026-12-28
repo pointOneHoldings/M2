@@ -71,6 +71,7 @@ export async function requestCustomQuote(
   });
   if ("error" in result) return result;
   if (result.isNew) await announceRequest(result.requestId);
+  revalidatePath(`/parts/${partId}`); // Going back shows that it's been sent.
   return { requestId: result.requestId };
 }
 

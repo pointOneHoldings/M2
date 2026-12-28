@@ -248,7 +248,7 @@ function BendEditor({
 }) {
   const set = (index: number, changes: Partial<BendChoice>) =>
     onChange(bends.map((bend, i) => (i === index ? { ...bend, ...changes } : bend)));
-  const field = "h-10 rounded-md border border-line bg-surface px-2";
+  const field = "disabled:opacity-60 h-10 rounded-md border border-line bg-surface px-2";
   return (
     <>
       <p className="mt-1 text-sm text-muted">
@@ -258,7 +258,14 @@ function BendEditor({
       {bends.length > 1 && (
         <button
           type="button"
-          onClick={() => onChange(bends.map(() => ({ ...bends[0] })))}
+          onClick={() =>
+            onChange(
+              analysis.bends.map((given) => ({
+                angleDeg: given.angleDeg ?? bends[0].angleDeg,
+                direction: given.direction ?? bends[0].direction,
+              })),
+            )
+          }
           disabled={bends[0].angleDeg === null || bends[0].direction === null}
           className="mt-2 text-sm text-accent underline disabled:text-muted disabled:no-underline"
         >
@@ -277,12 +284,14 @@ function BendEditor({
             <AngleInput
               label={`Angle of bend ${index + 1}, in degrees`}
               value={bend.angleDeg}
+              disabled={analysis.bends[index].angleDeg !== null}
               onChange={(angleDeg) => set(index, { angleDeg })}
               className={`w-20 ${field}`}
             />
             <select
               aria-label={`Direction of bend ${index + 1}`}
               value={bend.direction ?? ""}
+              disabled={analysis.bends[index].direction !== null}
               onChange={(event) => set(index, { direction: event.target.value as "up" | "down" })}
               className={field}
             >
@@ -303,11 +312,14 @@ function BendEditor({
 function AngleInput({
   label,
   value,
+  disabled,
   onChange,
   className,
 }: {
   label: string;
   value: number | null;
+  /** The file already says, and the flat size was measured for that angle. */
+  disabled: boolean;
   onChange: (value: number | null) => void;
   className: string;
 }) {
@@ -322,6 +334,7 @@ function AngleInput({
     <input
       type="number"
       aria-label={label}
+      disabled={disabled}
       aria-invalid={shown !== "" && value === null}
       placeholder="90°"
       min={1}

@@ -197,7 +197,7 @@ export function Configurator({
             setCartError(undefined);
             setQuantityText(text);
           }}
-          onAskForQuote={() => goTo("quote")}
+          onAskForQuote={unpriceable.length > 0 ? null : () => goTo("quote")}
         >
           {unpriceable.length > 0 ? (
             <Button className="w-full" onClick={() => goTo("quote")}>

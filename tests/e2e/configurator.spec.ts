@@ -77,6 +77,8 @@ test("a part we can't price asks for a custom quote, and others can't open it", 
   await page.getByRole("button", { name: "Send request" }).click();
   await expect(page).toHaveURL(/\/quotes\//);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("unsupported");
+  await page.goBack();
+  await expect(page.getByText("You've already asked us about this part.")).toBeVisible();
 });
 
 test("rename and remove a part in the library", async ({ page }) => {

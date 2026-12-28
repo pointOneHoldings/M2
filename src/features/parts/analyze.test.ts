@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterAll, beforeEach, expect, test, vi } from "vitest";
 import { cadResponseSchema, type CadRequest, type CadResponse } from "@/contracts/cad";
 import { customQuoteRequests, db, files, parts, sheetStock, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
@@ -10,6 +10,7 @@ import { moveGuestData } from "@/server/guests";
 import { localStorage } from "@/server/storage";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import unreadable from "../../../contracts/cad-reader/examples/response.error.json";
+import { emptyDatabase } from "../../../tests/empty-database";
 import { analyzePart } from "./analyze";
 import { getPart, listParts } from "./queries";
 
@@ -54,6 +55,8 @@ const previewsOf = async (ownerId: string) =>
     .filter((file) => file.purpose !== "cad")
     .map((file) => file.id)
     .sort();
+
+afterAll(emptyDatabase);
 
 let ownerId: string;
 beforeEach(async () => {

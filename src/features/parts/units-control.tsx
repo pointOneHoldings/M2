@@ -34,6 +34,9 @@ export function UnitsControl({
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+        <span aria-hidden className="text-muted">
+          Drawn in
+        </span>
         <div role="group" aria-label="Units the file was drawn in" className="flex">
           {(["in", "mm"] as const).map((unit) => (
             <button

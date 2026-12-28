@@ -28,7 +28,8 @@ export function PricePanel({
   hasMaterial: boolean;
   quantityText: string;
   onQuantity: (text: string) => void;
-  onAskForQuote: () => void;
+  /** Null when that is already the main button. */
+  onAskForQuote: (() => void) | null;
   /** The button that moves on. */
   children: ReactNode;
 }) {
@@ -84,13 +85,15 @@ export function PricePanel({
       </div>
 
       <div className="space-y-3">{children}</div>
-      <button
-        type="button"
-        onClick={onAskForQuote}
-        className="block w-full text-center text-sm text-accent underline"
-      >
-        Ask for a custom quote
-      </button>
+      {onAskForQuote && (
+        <button
+          type="button"
+          onClick={onAskForQuote}
+          className="block w-full text-center text-sm text-accent underline"
+        >
+          Ask for a custom quote
+        </button>
+      )}
     </aside>
   );
 }

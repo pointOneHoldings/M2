@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { cadResponseSchema } from "@/contracts/cad";
 import { customQuoteRequests, db, files, parts, sheetStock, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
@@ -9,6 +9,7 @@ import { removePart, renamePart } from "@/features/parts/actions";
 import { getCurrentUser, type CurrentUser } from "@/server/session";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import unsupported from "../../../contracts/cad-reader/examples/response.unsupported-step.json";
+import { emptyDatabase } from "../../../tests/empty-database";
 import { requestCustomQuote, saveChoices } from "./actions";
 
 vi.mock("next/cache");
@@ -72,9 +73,12 @@ const contact = { contactName: "Sam", contactEmail: "sam@example.com", message: 
 const read = async (id: string) => (await db().select().from(parts).where(eq(parts.id, id)))[0];
 
 beforeAll(async () => {
+  await emptyDatabase();
   await seedCatalog(db());
   [{ id: sheetStockId }] = await db().select({ id: sheetStock.id }).from(sheetStock);
 });
+afterAll(emptyDatabase);
+
 beforeEach(async () => {
   [owner, stranger] = [await newUser(), await newUser()];
   signInAs(owner);
