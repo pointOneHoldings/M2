@@ -6,7 +6,8 @@ import { AdminControls } from "@/features/orders/admin-controls";
 import { OrderItems, OrderSummaryCard, Shipments } from "@/features/orders/order-parts";
 import { getOrderForAdmin } from "@/features/orders/queries";
 import { STATUS_LABELS } from "@/features/orders/status";
-import { formatCents, formatDate } from "@/lib/format";
+import { RemoveShipment } from "@/features/orders/remove-shipment";
+import { formatDate } from "@/lib/format";
 import { env } from "@/server/env";
 
 export const metadata: Metadata = { title: "Order" };
@@ -58,7 +59,14 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           {shipments.length > 0 && (
             <Card>
               <h2 className="mb-2 font-semibold">Tracking</h2>
-              <Shipments shipments={shipments} />
+              <Shipments
+                shipments={shipments}
+                after={
+                  order.status === "shipped"
+                    ? (id) => <RemoveShipment orderId={order.id} shipmentId={id} />
+                    : undefined
+                }
+              />
             </Card>
           )}
           <Card>
@@ -89,7 +97,6 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
               status={order.status}
               jobSent={Boolean(job?.sentAt)}
               hasJobAddress={Boolean(env().SHOP_EMAIL)}
-              total={formatCents(order.totalCents)}
             />
           </Card>
           <OrderSummaryCard order={order} />

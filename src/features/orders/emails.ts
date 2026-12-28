@@ -9,7 +9,7 @@ import { env } from "@/server/env";
 import { addNote, PAID } from "./lifecycle";
 import { sendOnce } from "./notices";
 import { itemsOf } from "./place-order";
-import { trackingUrl } from "./status";
+import { trackingUrl, type OrderStatus } from "./status";
 
 type Order = typeof orders.$inferSelect;
 export type CustomerEmail = "placed" | "approved" | "shipped" | "refunded";
@@ -62,17 +62,16 @@ async function write(tx: Queryable, kind: CustomerEmail, order: Order) {
     case "refunded":
       return {
         subject: `Order ${number} was refunded`,
-        body: [
-          `We refunded ${formatCents(order.totalCents)}, the full amount. Your bank may take 5 to 10 days to show it.`,
-        ],
+        body: ["We refunded your payment in full. Your bank may take 5 to 10 days to show it."],
       };
   }
 }
 
-async function send(tx: Queryable, kind: CustomerEmail, order: Order) {
+async function send(tx: Queryable, kind: CustomerEmail, order: Order, key?: string) {
   const { subject, body } = await write(tx, kind, order);
   const page = `${env().APP_URL}/orders/${order.id}?token=${order.accessToken}`;
   await sendEmail({
+    key,
     to: order.contactEmail,
     subject,
     text: [
@@ -95,36 +94,54 @@ export async function emailCustomer(orderId: string, kind: CustomerEmail) {
 }
 
 export const confirmOrder = (orderId: string) =>
-  sendOnce(orderId, "placed", ["in_review", "paid", "in_production"], (order, tx) =>
-    send(tx, "placed", order),
+  sendOnce(orderId, "placed", ["in_review", "paid", "in_production"], (order, tx, key) =>
+    send(tx, "placed", order, key),
   );
 
 export const confirmRefund = (orderId: string) =>
-  sendOnce(orderId, "refunded", ["refunded"], (order, tx) => send(tx, "refunded", order));
+  sendOnce(orderId, "refunded", ["refunded"], (order, tx, key) => send(tx, "refunded", order, key));
 
-async function emailAdmins(tx: Queryable, order: Order, subject: string, reason: string) {
-  const admins = await tx.select({ to: user.email }).from(user).where(eq(user.role, "admin"));
-  const text = `${reason}\n${env().APP_URL}/admin/orders/${order.id}`;
-  await Promise.all(admins.map(({ to }) => sendEmail({ to, subject, text })));
+/** One notice for each admin, so a bad address doesn't send the others copies. */
+async function emailAdmins(
+  orderId: string,
+  kind: string,
+  from: OrderStatus[],
+  write: (order: Order) => { subject: string; reason: string },
+) {
+  const admins = await db()
+    .select({ id: user.id, to: user.email })
+    .from(user)
+    .where(eq(user.role, "admin"));
+  const sent = await Promise.allSettled(
+    admins.map(({ id, to }) =>
+      sendOnce(orderId, `${kind}:${id}`, from, async (order, _, key) => {
+        const { subject, reason } = write(order);
+        const text = `${reason}\n${env().APP_URL}/admin/orders/${orderId}`;
+        await sendEmail({ key, to, subject, text });
+      }),
+    ),
+  );
+  const failed = sent.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** For a paid order that won't move until a person does something. */
 export const askForHelp = (orderId: string) =>
-  sendOnce(orderId, "needs_help", ["in_review", "paid"], (order, tx) =>
-    emailAdmins(
-      tx,
-      order,
-      order.status === "in_review"
-        ? `Order ${order.number} needs checking`
-        : `Order ${order.number} wasn't sent to the shop`,
-      "It's paid for and waiting for you:",
-    ),
-  );
+  emailAdmins(orderId, "needs_help", ["in_review", "paid"], ({ number, status }) => ({
+    subject:
+      status === "in_review"
+        ? `Order ${number} needs checking`
+        : `Order ${number} wasn't sent to the shop`,
+    reason: "It's paid for and waiting for you:",
+  }));
 
 /** A bank can turn a refund down days after Stripe accepted it. */
-export const reportFailedRefund = (orderId: string, refundId: string, cents: number) =>
-  sendOnce(orderId, `refund_failed:${refundId}`, PAID, async (order, tx) => {
-    const problem = `The bank turned down a refund of ${formatCents(cents)}. The customer needs it another way.`;
-    await addNote(tx, orderId, problem);
-    await emailAdmins(tx, order, `A refund for order ${order.number} failed`, problem);
-  });
+export async function reportFailedRefund(orderId: string, refundId: string, cents: number) {
+  const kind = `refund_failed:${refundId}`;
+  const reason = `The bank turned down a refund of ${formatCents(cents)}. The customer needs it another way.`;
+  await sendOnce(orderId, kind, PAID, (_, tx) => addNote(tx, orderId, reason));
+  await emailAdmins(orderId, kind, PAID, ({ number }) => ({
+    subject: `A refund for order ${number} failed`,
+    reason,
+  }));
+}

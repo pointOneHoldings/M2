@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/server/session";
 import { sendJob } from "./jobs";
-import { markDelivered, startProduction } from "./lifecycle";
+import { markDelivered, removeShipment, startProduction } from "./lifecycle";
 import { approve, refundOrder } from "./payments";
 import type { ActionResult } from "./action-result";
 import { recordShipment, type ShipmentInput } from "./shipping";
@@ -45,6 +45,11 @@ export const markInProduction = async (orderId: string) =>
 
 export const addShipment = async (orderId: string, input: ShipmentInput) =>
   run(orderId, (id, adminId) => recordShipment(id, input, adminId));
+
+export const undoShipment = async (orderId: string, shipmentId: string) =>
+  run(orderId, async (id, adminId) =>
+    (await removeShipment(id, z.uuid().parse(shipmentId), adminId)) ? null : CHANGED,
+  );
 
 export const confirmDelivery = async (orderId: string) =>
   run(orderId, async (id, adminId) => ((await markDelivered(id, adminId)) ? null : CHANGED));
