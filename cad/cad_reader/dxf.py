@@ -19,7 +19,7 @@ from shapely import LineString, Polygon, STRtree
 
 from .mesh import extrude
 from .plane import blank_size, classify_holes, polygon_rings, svg, svg_line
-from .result import Analysis, Bend, Units, Unreadable, Unsupported
+from .result import Analysis, Bend, Point, Units, Unreadable, Unsupported
 
 NOMINAL_THICKNESS = 0.125
 FLATNESS = 2e-5  # inches a curve may differ from the segments drawn for it
@@ -150,6 +150,12 @@ def read(path: Path, units_override: str | None = None) -> Analysis:
             "low_confidence", "We couldn't measure this drawing reliably, so we need to check it."
         ).warning
     if problem:
+        if problem.at:
+            # Tell customers where to look in the units their CAD program shows them.
+            x, y = (f"{v / scale:.4g}" for v in problem.at[:2])
+            unit = f" {result.units}" if result.units_source == "file" else ""
+            problem.message += f" Look near X {x}, Y {y}{unit}."
+            problem.at = None  # The contract wants 3D preview coordinates, and there is none.
         result.make_unsupported(problem)
         points = [c.points for c in (*curves, *bend_curves)]
         if points:
@@ -416,8 +422,8 @@ def _loops(curves: list[Curve], result: Analysis) -> list[Loop]:
         if len(meeting) > 2:
             raise Unsupported(
                 "self_intersection",
-                "More than two lines meet at one point, so we can't tell what to cut. "
-                f"Look near {_place(ends[meeting[0]])}.",
+                "More than two lines meet at one point, so we can't tell what to cut.",
+                _at(ends[meeting[0]]),
             )
 
     unused = set(range(len(pieces)))
@@ -467,7 +473,8 @@ def _joints(ends: np.ndarray, result: Analysis) -> list[int]:
             raise Unsupported(
                 "open_contour",
                 "The outline has a gap, so we can't tell what to cut. "
-                f"Look near {_place(ends[i])}. Bend lines belong on a layer named BEND.",
+                "If this is a bend line, put it on a layer named BEND.",
+                _at(ends[i]),
             )
     for i in loose:
         name[find(i)] = find(next(iter(partners[i])))
@@ -475,8 +482,8 @@ def _joints(ends: np.ndarray, result: Analysis) -> list[int]:
     return [find(i) for i in range(len(ends))]
 
 
-def _place(point: np.ndarray) -> str:
-    return f"X {point[0]:.3f} in, Y {point[1]:.3f} in"
+def _at(point) -> Point:
+    return float(point[0]), float(point[1]), 0.0
 
 
 def _loop(chain: list[np.ndarray], length: float) -> Loop:
@@ -489,13 +496,9 @@ def _loop(chain: list[np.ndarray], length: float) -> Loop:
         points = points[:-1]
     polygon = Polygon(points) if len(points) > 2 else None
     if polygon is None or polygon.area < SAME_POINT**2:
-        raise Unsupported(
-            "self_intersection", f"A line doubles back on itself near {_place(points[0])}."
-        )
+        raise Unsupported("self_intersection", "A line doubles back on itself.", _at(points[0]))
     if not polygon.is_valid:
-        raise Unsupported(
-            "self_intersection", f"An outline crosses itself. Look near {_place(points[0])}."
-        )
+        raise Unsupported("self_intersection", "An outline crosses itself.", _at(points[0]))
     return Loop(polygon, length)
 
 
@@ -508,7 +511,8 @@ def _nest(loops: list[Loop]) -> Polygon:
         if a < b:
             raise Unsupported(
                 "self_intersection",
-                f"Two outlines touch or cross. Look near {_place(polygons[b].exterior.coords[0])}.",
+                "Two outlines touch or cross.",
+                _at(polygons[b].exterior.coords[0]),
             )
     outer = max(polygons, key=lambda p: p.area)
     holes = [p for p in polygons if p is not outer]

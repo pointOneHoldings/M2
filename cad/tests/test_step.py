@@ -190,6 +190,7 @@ def crossing_tabs():
 
 UNSUPPORTED = {
     "block": (lambda: box(4, 3, 2.25), "not_sheet_or_tube"),
+    "cube": (lambda: box(4, 4, 4), "not_sheet_or_tube"),
     "ball": (lambda: sphere(2), "not_sheet_or_tube"),
     "solid bar": (lambda: cylinder(1, 10), "not_sheet_or_tube"),
     "countersink": (lambda: cut(plate(), cone(0.2, 0.45, 0.25, (3, 3, 0))), "beveled_edge"),
@@ -197,7 +198,7 @@ UNSUPPORTED = {
     "two bodies": (lambda: fuse(box(1, 1, 0.1), box(1, 1, 0.1, (3, 0, 0))), "multiple_parts"),
     "sharp bend": (
         lambda: fuse(box(3, 4, 0.125), box(0.125, 4, 2)),
-        "not_sheet_or_tube",
+        "unsupported_bend",
     ),
     "open channel": (
         lambda: cut(rect_tube(2, 2, 24, 0.125), box(30, 0.2, 1, (-1, 0.9, 1.5))),

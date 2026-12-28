@@ -65,6 +65,12 @@ def recognize(solid: Solid) -> Sheet:
         except Unsupported as error:
             problem = problem or error
     if not readings:
+        if (not problem or problem.warning.code == "not_sheet_or_tube") and _sharp_bend(planes):
+            raise Unsupported(
+                "unsupported_bend",
+                "This looks like bent sheet metal with sharp corners. Give each bend an inside "
+                "radius in your model and upload it again for an instant price.",
+            )
         raise problem or Unsupported("not_sheet_or_tube", NOT_SHEET)
 
     flat = min((r for r in readings if not r.bends), key=lambda r: r.thickness, default=None)
@@ -182,6 +188,28 @@ def _read(solid: Solid, base: Face) -> Sheet:
         cut_starts=len(loops_a),
         skins=set(skin_a) | set(skin_b),
         frame=frame,
+    )
+
+
+def _sharp_bend(planes: list[Face]) -> bool:
+    """Whether two thin walls of the same thickness stand at an angle to each other.
+
+    This only picks the message for a part that is going to a custom quote anyway.
+    """
+    walls: list[tuple[np.ndarray, float]] = []
+    for face in planes[:SEEDS]:
+        gaps = [
+            float((face.origin - other.origin) @ face.normal)
+            for other in planes
+            if other.normal @ face.normal < -0.99999
+        ]
+        thickness = min((gap for gap in gaps if gap > 1e-3), default=None)
+        if thickness and thickness < 0.2 * math.sqrt(face.area):
+            walls.append((face.normal, thickness))
+    return any(
+        abs(a @ b) < 0.99 and abs(s - t) < 1e-3
+        for i, (a, s) in enumerate(walls)
+        for b, t in walls[i + 1 :]
     )
 
 

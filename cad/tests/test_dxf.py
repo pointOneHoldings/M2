@@ -265,3 +265,9 @@ def test_narrowest_width(cutout, narrowest):
     hole = classify_holes([cutout])[0]
     assert hole.shape == "other"
     assert hole.width == pytest.approx(narrowest, rel=0.03)
+
+
+def test_says_where_to_look_in_the_drawing_units(read_dxf):
+    gap = [(100, 50), (200, 50), (200, 90), (100, 90), (100, 60)]
+    part = read_dxf(lambda s: s.add_lwpolyline(gap), units.MM)
+    assert part["warnings"][0]["message"].endswith("Look near X 100, Y 50 mm.")
