@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, buttonClass, ErrorText } from "@/components/ui";
-import type { LengthUnit } from "@/contracts/cad";
 import { fetchPart, messageOf, requestAnalysis } from "./client";
-import { blockingWarnings, formatSize, kindName, needsCustomQuote, type PartView } from "./part";
+import { fileNotes, formatSize, kindName, needsCustomQuote, type PartView } from "./part";
 import { PartThumbnail } from "./part-thumbnail";
+import { UnitsControl } from "./units-control";
 
 const POLL_MS = 2000;
 
@@ -37,11 +37,11 @@ export function PartCard({
     return () => clearInterval(timer);
   }, [part, busy, onChange]);
 
-  async function analyze(units?: LengthUnit) {
+  async function tryAgain() {
     setBusy(true);
     setError(undefined);
     try {
-      onChange(await requestAnalysis(part.id, units));
+      onChange(await requestAnalysis(part.id));
     } catch (problem) {
       setError(messageOf(problem));
     } finally {
@@ -63,16 +63,14 @@ export function PartCard({
         ) : part.status === "ready" ? (
           <>
             <p className="text-sm text-muted">
-              {kindName(part.analysis)} · {formatSize(part.analysis, part.analysis.units.used)}
+              {kindName(part.analysis)} · {formatSize(part.analysis)}
             </p>
-            {blockingWarnings(part.analysis)
-              .slice(0, 1)
-              .map((warning) => (
-                <p key={warning.code} className="text-sm">
-                  {warning.message}
-                </p>
-              ))}
-            <UnitSwitch units={part.analysis.units} onChange={analyze} />
+            {fileNotes(part.analysis).map((warning, index) => (
+              <p key={index} className="text-sm">
+                {warning.message}
+              </p>
+            ))}
+            <UnitsControl part={part} onChange={onChange} />
           </>
         ) : (
           part.status === "failed" && <ErrorText>{part.error.message}</ErrorText>
@@ -86,41 +84,15 @@ export function PartCard({
         </Link>
       )}
       {part.status === "failed" && part.error.retryable && !analyzing && (
-        <Button variant="secondary" onClick={() => analyze()}>
+        <Button variant="secondary" onClick={tryAgain}>
           Try again
         </Button>
       )}
-    </article>
-  );
-}
-
-function UnitSwitch({
-  units,
-  onChange,
-}: {
-  units: { used: LengthUnit; source: "file" | "override" | "assumed" };
-  onChange: (units: LengthUnit) => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      <div role="group" aria-label="Units the file was drawn in" className="flex">
-        {(["in", "mm"] as const).map((unit) => (
-          <button
-            key={unit}
-            type="button"
-            aria-pressed={units.used === unit}
-            onClick={() => units.used !== unit && onChange(unit)}
-            className="border border-line px-3 py-1 first:rounded-l-md last:-ml-px last:rounded-r-md aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white"
-          >
-            {unit === "in" ? "inch" : "mm"}
-          </button>
-        ))}
-      </div>
-      {units.source === "assumed" && (
-        <span className="font-medium">
-          Your file didn&apos;t say its units. Is this the right size?
-        </span>
+      {part.status === "failed" && !part.error.retryable && (
+        <Link href={`/parts/${part.id}`} className={buttonClass("secondary")}>
+          Get a quote
+        </Link>
       )}
-    </div>
+    </article>
   );
 }

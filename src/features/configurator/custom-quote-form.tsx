@@ -1,70 +1,89 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, buttonClass, Card, ErrorText, Field } from "@/components/ui";
 import type { PartConfiguration } from "@/contracts/configuration";
-import { blockingWarnings, type ReadyPart } from "@/features/parts/part";
+import { messageOf } from "@/features/parts/client";
 import { requestCustomQuote } from "./actions";
+import { STEP_HEADING } from "./step-bar";
+import type { QuoteRequestSummary } from "./queries";
 
 export function CustomQuoteForm({
-  part,
+  partId,
   configuration,
   quantity,
   reasons,
   contact,
-  openRequestId,
+  request,
   onBack,
 }: {
-  part: ReadyPart;
+  partId: string;
   configuration: PartConfiguration | null;
   quantity: number;
-  /** Why there's no instant price, beyond what the file itself says. */
+  /** Why there's no instant price. Empty when there could be one. */
   reasons: string[];
   contact: { name: string; email: string };
-  openRequestId: string | null;
+  /** The one already sent for this part, if any. */
+  request: QuoteRequestSummary | null;
   /** Null when an instant price isn't possible, so there is nothing to go back to. */
   onBack: (() => void) | null;
 }) {
+  const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
-  const why = [...blockingWarnings(part.analysis).map((warning) => warning.message), ...reasons];
 
   function send(form: FormData) {
     setError(undefined);
     const text = (name: string) => String(form.get(name));
     startTransition(async () => {
-      const result = await requestCustomQuote({
-        partId: part.id,
-        configuration,
-        quantity: Number(text("quantity")),
-        contactName: text("name"),
-        contactEmail: text("email"),
-        message: text("message"),
-      });
-      if (result?.error) setError(result.error);
+      try {
+        const result = await requestCustomQuote({
+          partId,
+          configuration,
+          quantity: Number(text("quantity")),
+          contactName: text("name"),
+          contactEmail: text("email"),
+          message: text("message"),
+        });
+        if ("error" in result) setError(result.error);
+        else router.push(`/quotes/${result.requestId}`);
+      } catch {
+        // Keep what they typed on screen.
+        setError(messageOf(null));
+      }
     });
   }
 
   return (
     <Card className="space-y-5">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight">Get a custom quote</h2>
+        <h2 id={STEP_HEADING} tabIndex={-1} className="text-xl outline-none font-semibold tracking-tight">Get a custom quote</h2>
         <p className="mt-1 text-sm text-muted">
           We&apos;ll look at your part and email you a price.
         </p>
       </div>
-      {why.length > 0 && (
+      {reasons.length > 0 && (
         <ul className="space-y-1 rounded-md bg-background p-4 text-sm">
-          {why.map((reason) => (
+          {reasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>
       )}
-      {openRequestId ? (
+      {request?.status === "answered" && (
+        <p className="text-sm">
+          We&apos;ve priced this part for you before.{" "}
+          <Link href={`/quotes/${request.id}`} className="text-accent underline">
+            See that quote
+          </Link>
+          , or ask for another below.
+        </p>
+      )}
+      {request?.status === "waiting" ? (
         <div className="space-y-4">
           <p>You&apos;ve already asked us about this part.</p>
-          <Link href={`/quotes/${openRequestId}`} className={buttonClass()}>
+          <Link href={`/quotes/${request.id}`} className={buttonClass()}>
             See your request
           </Link>
         </div>

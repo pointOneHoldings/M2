@@ -8,7 +8,14 @@ import { messageOf, putFile, requestAnalysis } from "./client";
 import { MAX_FILES_AT_ONCE, type PartView } from "./part";
 import { PartCard } from "./part-card";
 
-type Upload = { key: string; file: File } & (
+type Item = {
+  key: string;
+  file: File;
+  /** Set once the file has arrived, so trying again only measures it. */
+  partId?: string;
+};
+
+type Upload = Item & (
   | { state: "uploading"; progress: number }
   | { state: "measuring" }
   | { state: "failed"; message: string; canRetry: boolean }
@@ -26,7 +33,16 @@ export function Uploader() {
     setUploads((all) => all.map((upload) => (upload.key === next.key ? next : upload)));
   }, []);
 
-  async function send(items: { key: string; file: File }[]) {
+  async function measure(item: Item, partId: string) {
+    update({ ...item, partId, state: "measuring" });
+    try {
+      update({ ...item, state: "done", part: await requestAnalysis(partId) });
+    } catch (error) {
+      update({ ...item, partId, state: "failed", message: messageOf(error), canRetry: true });
+    }
+  }
+
+  async function send(items: Item[]) {
     try {
       const started = await startParts(
         items.map(({ file }) => ({ name: file.name, sizeBytes: file.size })),
@@ -40,11 +56,10 @@ export function Uploader() {
             await putFile(start.upload, item.file, (progress) =>
               update({ ...item, state: "uploading", progress }),
             );
-            update({ ...item, state: "measuring" });
-            update({ ...item, state: "done", part: await requestAnalysis(start.partId) });
           } catch (error) {
-            update({ ...item, state: "failed", message: messageOf(error), canRetry: true });
+            return update({ ...item, state: "failed", message: messageOf(error), canRetry: true });
           }
+          await measure(item, start.partId);
         }),
       );
     } catch (error) {
@@ -75,7 +90,8 @@ export function Uploader() {
     void send(items);
   }
 
-  function retry({ key, file }: Upload) {
+  function retry({ key, file, partId }: Upload) {
+    if (partId) return void measure({ key, file }, partId);
     update({ key, file, state: "uploading", progress: 0 });
     void send([{ key, file }]);
   }

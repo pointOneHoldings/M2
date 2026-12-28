@@ -51,6 +51,9 @@ export const parts = pgTable(
     analysis: json<PartAnalysis>("analysis"),
     readerVersion: text("reader_version"),
     error: json<PartError>("error"),
+    /** When the current or latest analysis began. Only that analysis may save its result. */
+    analysisStartedAt: time("analysis_started_at"),
+    /** When the measurements were saved. */
     analyzedAt: time("analyzed_at"),
     /** The customer's latest choices, kept so they can come back. Quotes hold their own copy. */
     configuration: json<PartConfiguration>("configuration"),

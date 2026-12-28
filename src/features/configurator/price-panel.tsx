@@ -51,32 +51,35 @@ export function PricePanel({
         />
       </label>
 
-      {!hasMaterial ? (
-        <p className="text-sm text-muted">Choose a material to see your price.</p>
-      ) : error ? (
-        <div className="space-y-2">
-          <ErrorText>{error}</ErrorText>
-          <button type="button" onClick={retry} className="text-sm text-accent underline">
-            Try again
-          </button>
-        </div>
-      ) : idle ? (
-        <p className="text-sm text-muted">Enter a quantity from 1 to 100,000 to see your price.</p>
-      ) : price === null ? (
-        <p className="text-sm text-muted">Working out your price…</p>
-      ) : (
-        <div aria-live="polite" aria-busy={!current} className={current ? "" : "opacity-50"}>
-          {price.status === "priced" ? (
-            <Priced price={price} onQuantity={onQuantity} />
-          ) : (
-            <ul className="space-y-2 text-sm">
-              {price.issues.map((issue, index) => (
-                <li key={index}>{issue.message}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {/* Always here, so that screen readers announce what appears in it. */}
+      <div aria-live="polite" aria-busy={!idle && !current}>
+        {!hasMaterial ? (
+          <p className="text-sm text-muted">Choose a material to see your price.</p>
+        ) : idle ? (
+          <p className="text-sm text-muted">Enter a quantity from 1 to 100,000 to see your price.</p>
+        ) : error ? (
+          <div className="space-y-2">
+            <ErrorText>{error}</ErrorText>
+            <button type="button" onClick={retry} className="text-sm text-accent underline">
+              Try again
+            </button>
+          </div>
+        ) : price === null ? (
+          <p className="text-sm text-muted">Working out your price…</p>
+        ) : (
+          <div className={current ? "" : "opacity-50"}>
+            {price.status === "priced" ? (
+              <Priced price={price} onQuantity={onQuantity} />
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {price.issues.map((issue, index) => (
+                  <li key={index}>{issue.message}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="space-y-3">{children}</div>
       <button

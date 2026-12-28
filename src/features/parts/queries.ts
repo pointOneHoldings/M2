@@ -9,8 +9,9 @@ type PartRow = typeof parts.$inferSelect;
 const ANALYSIS_STALE_MS = 2 * 60_000;
 
 /** True when an analysis has run so long that it must have been cut off, as by a deploy. */
-export const isStalled = (part: Pick<PartRow, "status" | "updatedAt">) =>
-  part.status === "analyzing" && part.updatedAt.getTime() < Date.now() - ANALYSIS_STALE_MS;
+export const isStalled = (part: Pick<PartRow, "status" | "analysisStartedAt">) =>
+  part.status === "analyzing" &&
+  (part.analysisStartedAt?.getTime() ?? 0) < Date.now() - ANALYSIS_STALE_MS;
 
 export const PARTS_PER_PAGE = 24;
 
@@ -20,8 +21,11 @@ export const parsePartId = (value: string) => z.uuid().safeParse(value).data ?? 
 export const ownedPart = (partId: string, ownerId: string) =>
   and(eq(parts.id, partId), eq(parts.ownerId, ownerId), isNull(parts.archivedAt));
 
-export async function getPart(partId: string, ownerId: string): Promise<PartView | null> {
-  const [row] = await db().select().from(parts).where(ownedPart(partId, ownerId));
+export async function getPart(input: {
+  partId: string;
+  ownerId: string;
+}): Promise<PartView | null> {
+  const [row] = await db().select().from(parts).where(ownedPart(input.partId, input.ownerId));
   return row ? toPartView(row) : null;
 }
 
@@ -90,14 +94,31 @@ export function toPartView(row: PartRow): PartView {
     svgUrl: previewUrl(row, "svg"),
   };
   if (row.status === "ready" && row.analysis)
-    return { ...base, status: "ready", analysis: row.analysis, error: null };
-
-  if (isStalled(row) || row.status === "failed" || row.status === "ready") {
-    const { message, retryable } = row.error ?? {
-      message: "We couldn't finish reading this file. Please try again.",
-      retryable: true,
+    return {
+      ...base,
+      status: "ready",
+      analysis: row.analysis,
+      measuredAt: row.analyzedAt?.toISOString() ?? "",
+      error: null,
     };
-    return { ...base, status: "failed", analysis: null, error: { message, retryable } };
-  }
-  return { ...base, status: row.status, analysis: null, error: null };
+
+  if (row.status !== "failed" && row.status !== "ready" && !isStalled(row))
+    return { ...base, status: row.status, analysis: null, error: null };
+  return { ...base, status: "failed", analysis: null, error: customerError(row.error) };
+}
+
+/** Only the file's own problems are worded for customers. The rest are ours to look into. */
+function customerError(error: PartRow["error"]) {
+  if (error?.code.startsWith("file_")) return { message: error.message, retryable: error.retryable };
+  // A bad secret or request is our mistake, and trying again works once it's fixed.
+  const ours = error?.code === "unauthorized" || error?.code === "invalid_request";
+  const retryable = !error || ours || error.retryable;
+  const what =
+    error?.code === "timeout"
+      ? "This file took too long to read."
+      : "We couldn't read this file just now.";
+  return {
+    message: `${what} ${retryable ? "Please try again." : "You can ask us for a quote instead."}`,
+    retryable,
+  };
 }

@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import { Component, useState, type ReactNode } from "react";
 import type { PartAnalysis } from "@/contracts/cad";
-import { formatInches, formatSize, type ReadyPart } from "@/features/parts/part";
+import { fileNotes, formatInches, formatSize, type ReadyPart } from "@/features/parts/part";
+import { UnitsControl } from "@/features/parts/units-control";
 
 const PartScene = dynamic(() => import("./part-scene"), {
   ssr: false,
@@ -16,6 +17,7 @@ export function PartViewer({
   thicknessIn,
   color,
   numberBends = false,
+  onRemeasured,
 }: {
   part: ReadyPart;
   /** The chosen sheet's thickness, once there is one. */
@@ -23,6 +25,8 @@ export function PartViewer({
   color: string;
   /** Opens on the 2D view with each bend numbered, if the drawing says where they are. */
   numberBends?: boolean;
+  /** Called after the customer corrects the units. */
+  onRemeasured: () => void;
 }) {
   const { analysis, glbUrl, svgUrl } = part;
   const views = [...(glbUrl ? ["3D" as const] : []), ...(svgUrl ? ["2D" as const] : [])];
@@ -78,7 +82,15 @@ export function PartViewer({
         {thicknessIn !== null && nominal !== null && (
           <span className="text-muted">{formatInches(thicknessIn)} thick</span>
         )}
+        <div className="w-full pt-1">
+          <UnitsControl part={part} onChange={onRemeasured} />
+        </div>
         {drawnFlat && <span className="w-full text-muted">Shown flat, before it&apos;s bent.</span>}
+        {fileNotes(analysis).map((warning, index) => (
+          <p key={index} className="w-full rounded-md bg-amber-50 p-2">
+            {warning.message}
+          </p>
+        ))}
       </figcaption>
     </figure>
   );

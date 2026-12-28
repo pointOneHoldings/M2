@@ -1,3 +1,6 @@
+/** The id of the heading that takes focus when the step changes. */
+export const STEP_HEADING = "step-heading";
+
 export type Step = { id: string; name: string };
 
 export function StepBar({

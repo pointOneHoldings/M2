@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { PartConfiguration } from "@/contracts/configuration";
 import type { PriceResult } from "@/contracts/pricing";
 import { messageOf, postJson } from "@/features/parts/client";
+import type { ReadyPart } from "@/features/parts/part";
 
 /** Waits this long after a change, so typing a quantity asks for one price, not three. */
 const SETTLE_MS = 200;
@@ -15,12 +16,13 @@ type Answer = { key: string } & ({ result: PriceResult } | { error: string });
  * says whether it matches the choices on screen. A null input has no price.
  */
 export function usePrice(
-  partId: string,
+  part: Pick<ReadyPart, "id" | "measuredAt">,
   input: { configuration: PartConfiguration; quantity: number } | null,
 ) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const key = input && JSON.stringify(input);
+  const { id: partId, measuredAt } = part;
+  const key = input && JSON.stringify({ ...input, measuredAt });
 
   useEffect(() => {
     if (!key) return;

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { quantitySchema } from "@/contracts/configuration";
 import { getCartItem } from "@/features/cart/queries";
 import { Configurator } from "@/features/configurator/configurator";
+import { CustomQuoteForm } from "@/features/configurator/custom-quote-form";
 import { latestQuoteRequest } from "@/features/configurator/queries";
 import { LibraryPart } from "@/features/parts/library-part";
 import { getPart, parsePartId } from "@/features/parts/queries";
@@ -23,7 +24,7 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
   const partId = parsePartId((await params).partId);
   const { quantity, item } = searchSchema.parse(await searchParams);
   const user = await getCurrentUser();
-  const part = partId && user && (await getPart(partId, user.id));
+  const part = partId && user && (await getPart({ partId, ownerId: user.id }));
   if (!part) notFound();
 
   const heading = (
@@ -36,30 +37,49 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
   );
   const options =
     part.status === "ready" ? await getPartOptions({ partId, ownerId: user.id }) : null;
-  if (part.status !== "ready" || !options)
-    return (
-      <div className="space-y-6">
-        {heading}
-        <LibraryPart part={part} />
-      </div>
-    );
-
+  const contact = user.isGuest
+    ? { name: "", email: "" }
+    : { name: user.name, email: user.email };
   const [cartItem, request] = await Promise.all([
     item ? getCartItem(item) : null,
     latestQuoteRequest(partId, user.id),
   ]);
+  if (part.status !== "ready" || !options)
+    return (
+      <div className="space-y-6">
+        {heading}
+        {part.status === "failed" && !part.error.retryable ? (
+          <div className="max-w-xl">
+            <CustomQuoteForm
+              partId={partId}
+              configuration={null}
+              quantity={quantity ?? 1}
+              reasons={[part.error.message]}
+              contact={contact}
+              request={request}
+              onBack={null}
+            />
+          </div>
+        ) : (
+          <LibraryPart part={part} />
+        )}
+      </div>
+    );
+
   const editing = cartItem?.partId === partId ? cartItem : null;
   return (
     <div className="space-y-6">
       {heading}
       <Configurator
+        // Measured again: start over with the new size.
+        key={part.measuredAt}
         part={part}
         options={options}
         saved={editing?.configuration ?? part.configuration}
         initialQuantity={quantity ?? editing?.quantity ?? 1}
         cartItemId={editing && item ? item : null}
-        contact={user.isGuest ? { name: "", email: "" } : { name: user.name, email: user.email }}
-        openRequestId={request && request.status !== "declined" ? request.id : null}
+        contact={contact}
+        request={request}
       />
     </div>
   );

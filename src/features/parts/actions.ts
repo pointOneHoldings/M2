@@ -1,6 +1,5 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, parts } from "@/db";
@@ -56,11 +55,10 @@ export async function renamePart(partId: string, name: string): Promise<{ error?
   const parsed = partName.safeParse(name);
   if (!parsed.success) return { error: "Enter a name of up to 100 characters." };
   if (!user) return { error: "This part is no longer in your library." };
-  // Only a ready part: `updatedAt` belongs to the analysis while one is running.
   const renamed = await db()
     .update(parts)
     .set({ name: parsed.data })
-    .where(and(ownedPart(id, user.id), eq(parts.status, "ready")))
+    .where(ownedPart(id, user.id))
     .returning({ id: parts.id });
   if (renamed.length === 0) return { error: "This part is no longer in your library." };
   revalidatePath("/parts");

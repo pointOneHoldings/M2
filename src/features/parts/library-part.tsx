@@ -3,9 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { ErrorText } from "@/components/ui";
+import { messageOf } from "./client";
 import { removePart, renamePart } from "./actions";
 import type { PartView } from "./part";
 import { PartCard } from "./part-card";
+
+const OFFLINE = messageOf(null);
 
 export function LibraryPart({ part }: { part: PartView }) {
   const router = useRouter();
@@ -32,7 +35,9 @@ function LibraryControls({ part }: { part: PartView }) {
       <form
         className="flex flex-wrap items-center gap-3 text-sm"
         action={async (form) => {
-          const result = await renamePart(part.id, String(form.get("name")));
+          const result = await renamePart(part.id, String(form.get("name"))).catch(
+            (): { error?: string } => ({ error: OFFLINE }),
+          );
           if (result.error) setError(result.error);
           else close();
         }}
@@ -63,7 +68,7 @@ function LibraryControls({ part }: { part: PartView }) {
         <button
           type="button"
           disabled={pending}
-          onClick={() => startTransition(() => removePart(part.id))}
+          onClick={() => startTransition(() => removePart(part.id).catch(() => setError(OFFLINE)))}
           className="text-danger underline disabled:opacity-60"
         >
           Remove
@@ -71,6 +76,7 @@ function LibraryControls({ part }: { part: PartView }) {
         <button type="button" onClick={close} className={link}>
           Keep
         </button>
+        {error && <ErrorText>{error}</ErrorText>}
       </div>
     );
 

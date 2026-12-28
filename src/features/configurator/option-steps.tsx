@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { PartAnalysis } from "@/contracts/cad";
 import type { OptionMaterial, OptionService, PartOptions } from "@/contracts/pricing";
-import { formatInches, formatSize } from "@/features/parts/part";
+import { formatInches } from "@/features/parts/part";
 import {
   customerSetsBends,
   findStock,
@@ -12,6 +11,7 @@ import {
   type BendChoice,
   type Choices,
 } from "./choices";
+import { STEP_HEADING } from "./step-bar";
 
 type StepProps = {
   options: PartOptions;
@@ -22,7 +22,11 @@ type StepProps = {
 function StepHeading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div>
-      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      <h2
+        id={STEP_HEADING}
+        tabIndex={-1}
+        className="text-xl font-semibold tracking-tight outline-none"
+      >{title}</h2>
       {children && <p className="mt-1 text-sm text-muted">{children}</p>}
     </div>
   );
@@ -45,7 +49,6 @@ export function MethodStep({ analysis }: { analysis: PartAnalysis }) {
       fits: tube,
     },
   ];
-  const notes = analysis.warnings.filter((warning) => warning.severity === "warning");
   return (
     <>
       <StepHeading title="How it's made">We picked this from your file.</StepHeading>
@@ -70,23 +73,6 @@ export function MethodStep({ analysis }: { analysis: PartAnalysis }) {
           </label>
         ))}
       </fieldset>
-      {notes.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm">
-          <h3 className="font-medium">Please check your file</h3>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {notes.map((warning, index) => (
-              <li key={index}>{warning.message}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p className="text-sm text-muted">
-        We measured it at {formatSize(analysis, "in")}. If that looks wrong,{" "}
-        <Link href="/parts" className="text-accent underline">
-          change its units
-        </Link>{" "}
-        before you order.
-      </p>
     </>
   );
 }

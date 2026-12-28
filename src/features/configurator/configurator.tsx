@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button, ErrorText } from "@/components/ui";
 import type { PartConfiguration } from "@/contracts/configuration";
 import { quantitySchema } from "@/contracts/configuration";
 import type { PartOptions } from "@/contracts/pricing";
 import { addToCart } from "@/features/cart/actions";
-import { needsCustomQuote, type ReadyPart } from "@/features/parts/part";
+import type { ReadyPart } from "@/features/parts/part";
 import {
   bendsAreComplete,
   findStock,
@@ -19,7 +19,9 @@ import { CustomQuoteForm } from "./custom-quote-form";
 import { FinishStep, MaterialStep, MethodStep, ServicesStep } from "./option-steps";
 import { PartViewer } from "./part-viewer";
 import { PricePanel } from "./price-panel";
-import { StepBar, type Step } from "./step-bar";
+import { STEP_HEADING, StepBar, type Step } from "./step-bar";
+import type { QuoteRequestSummary } from "./queries";
+import { saveChoices } from "./actions";
 import { usePrice } from "./use-price";
 
 const STEPS = [
@@ -38,14 +40,6 @@ const COLORS: Record<string, string> = {
 };
 const DEFAULT_COLOR = "#a9b1b8";
 
-/** Empty when at least one material works. */
-function reasonsNothingFits(options: PartOptions) {
-  const stock = options.materials.flatMap((material) => material.stock);
-  if (stock.some(({ issue }) => !issue)) return [];
-  const example = stock[0]?.issue?.message;
-  return [`None of our materials fit this part.${example ? ` For example: ${example}` : ""}`];
-}
-
 export function Configurator({
   part,
   options,
@@ -53,7 +47,7 @@ export function Configurator({
   initialQuantity,
   cartItemId,
   contact,
-  openRequestId,
+  request,
 }: {
   part: ReadyPart;
   options: PartOptions;
@@ -63,8 +57,7 @@ export function Configurator({
   /** Set when editing a cart line, which is then replaced. */
   cartItemId: string | null;
   contact: { name: string; email: string };
-  /** A custom quote already on its way for this part. */
-  openRequestId: string | null;
+  request: QuoteRequestSummary | null;
 }) {
   const { analysis } = part;
   const router = useRouter();
@@ -73,14 +66,15 @@ export function Configurator({
   const [quantityText, setQuantityText] = useState(String(initialQuantity));
   const [cartError, setCartError] = useState<string>();
   const [adding, startAdding] = useTransition();
+  const [, startSaving] = useTransition();
 
   const quantity = quantitySchema.safeParse(Number(quantityText)).data ?? null;
   const configuration = toConfiguration(choices, analysis, options.process);
   const chosen = findStock(options, choices.stockId);
-  const live = usePrice(part.id, configuration && quantity ? { configuration, quantity } : null);
+  const live = usePrice(part, configuration && quantity ? { configuration, quantity } : null);
 
   // Steps live in the address, so the browser's Back button moves between them.
-  const customQuoteOnly = needsCustomQuote(analysis) || reasonsNothingFits(options).length > 0;
+  const customQuoteOnly = options.blocked.length > 0;
   const requested = searchParams.get("step");
   const canOpen = (id: string) => {
     if (id === "services") return chosen !== null;
@@ -89,9 +83,21 @@ export function Configurator({
   };
   const step = STEPS.find(({ id }) => id === requested && canOpen(id)) ?? STEPS[saved ? 1 : 0];
   const askingForQuote = customQuoteOnly || requested === "quote";
+  const unpriceable =
+    live.current && live.price?.status === "unavailable"
+      ? live.price.issues.filter((issue) => issue.resolution === "custom_quote")
+      : [];
   const next = STEPS[STEPS.indexOf(step) + 1];
 
+  // Tell screen readers, and put the keyboard where the new step starts.
+  const moved = useRef(false);
+  const screen = askingForQuote ? "quote" : step.id;
+  useEffect(() => {
+    if (moved.current) document.getElementById(STEP_HEADING)?.focus();
+  }, [screen]);
+
   function goTo(id: string) {
+    moved.current = true;
     const params = new URLSearchParams(window.location.search);
     params.set("step", id);
     window.history.pushState(null, "", `?${params}`);
@@ -99,7 +105,11 @@ export function Configurator({
 
   function change(changes: Partial<Choices>) {
     setCartError(undefined);
-    setChoices((current) => ({ ...current, ...changes }));
+    const next = { ...choices, ...changes };
+    setChoices(next);
+    const configuration = toConfiguration(next, analysis, options.process);
+    // Only a convenience for the next visit, so a failure isn't worth interrupting for.
+    if (configuration) startSaving(() => saveChoices(part.id, configuration).catch(() => {}));
   }
 
   function add() {
@@ -111,6 +121,7 @@ export function Configurator({
           partId: part.id,
           configuration,
           quantity,
+          measuredAt: part.measuredAt,
           ...(cartItemId && { replaceItemId: cartItemId }),
         });
         if (result.ok) router.push("/cart");
@@ -131,6 +142,7 @@ export function Configurator({
   const viewer = (
     <PartViewer
       part={part}
+      onRemeasured={() => router.refresh()}
       numberBends={step.id === "services"}
       thicknessIn={chosen?.stock.process === "sheet" ? chosen.stock.thicknessIn : null}
       color={finish ?? (material && COLORS[material.category]) ?? DEFAULT_COLOR}
@@ -142,12 +154,12 @@ export function Configurator({
       <div className="grid items-start gap-6 lg:grid-cols-2">
         {viewer}
         <CustomQuoteForm
-          part={part}
+          partId={part.id}
           configuration={configuration}
           quantity={quantity ?? 1}
-          reasons={needsCustomQuote(analysis) ? [] : reasonsNothingFits(options)}
+          reasons={(customQuoteOnly ? options.blocked : unpriceable).map(({ message }) => message)}
           contact={contact}
-          openRequestId={openRequestId}
+          request={request}
           onBack={customQuoteOnly ? null : () => goTo(step.id)}
         />
       </div>
@@ -187,7 +199,11 @@ export function Configurator({
           }}
           onAskForQuote={() => goTo("quote")}
         >
-          {next ? (
+          {unpriceable.length > 0 ? (
+            <Button className="w-full" onClick={() => goTo("quote")}>
+              Ask for a custom quote
+            </Button>
+          ) : next ? (
             <Button className="w-full" disabled={!canOpen(next.id)} onClick={() => goTo(next.id)}>
               Continue to {next.name.toLowerCase()}
             </Button>
@@ -195,7 +211,8 @@ export function Configurator({
             <Button
               className="w-full"
               disabled={adding || !live.current || live.price?.status !== "priced"}
-              onClick={add}
+              // The second click of a double-click on Continue lands here.
+              onClick={(event) => event.detail <= 1 && add()}
             >
               {cartItemId ? "Update cart" : "Add to cart"}
             </Button>

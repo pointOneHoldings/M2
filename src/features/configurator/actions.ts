@@ -1,14 +1,32 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
-import { redirect } from "next/navigation";
+import { and, eq, ne } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { partConfigurationSchema, quantitySchema } from "@/contracts/configuration";
+import {
+  partConfigurationSchema,
+  quantitySchema,
+  type PartConfiguration,
+} from "@/contracts/configuration";
 import { customQuoteRequests, db, parts } from "@/db";
-import { blockingWarnings } from "@/features/parts/part";
-import { ownedPart } from "@/features/parts/queries";
-import { priceConfiguration } from "@/features/pricing";
+import { openQuoteRequest } from "@/features/parts/analyze";
+import { getPart, ownedPart } from "@/features/parts/queries";
+import { getPartOptions, priceConfiguration } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
+
+/**
+ * Remembers the customer's choices, so they can leave and come back. An action, because the
+ * browser sends those one at a time: the last choice made is the last one saved.
+ */
+export async function saveChoices(partId: string, configuration: PartConfiguration) {
+  const id = z.uuid().parse(partId);
+  const parsed = partConfigurationSchema.parse(configuration);
+  const user = await getCurrentUser();
+  if (!user) return;
+  await db().update(parts).set({ configuration: parsed }).where(ownedPart(id, user.id));
+  // Otherwise the browser's Back button would bring back a page with the old choices.
+  revalidatePath(`/parts/${id}`);
+}
 
 const requestSchema = z.object({
   partId: z.uuid(),
@@ -21,54 +39,50 @@ const requestSchema = z.object({
 
 export type QuoteRequestInput = z.input<typeof requestSchema>;
 
-/** Asks a person to price a part, then shows the request's page. Returns only on a problem. */
-export async function requestCustomQuote(input: QuoteRequestInput): Promise<{ error: string }> {
+/** Asks a person to price a part. Asking again while one is waiting returns that request. */
+export async function requestCustomQuote(
+  input: QuoteRequestInput,
+): Promise<{ requestId: string } | { error: string }> {
+  const missing = { error: "We can't find this part. Upload it again to ask for a quote." };
   const parsed = requestSchema.safeParse(input);
-  if (!parsed.success) return { error: "Check your name, email and quantity, then send it again." };
+  if (!parsed.success)
+    return { error: "Check your name, email and quantity, then send it again." };
   const { partId, configuration, quantity, ...contact } = parsed.data;
   const user = await getCurrentUser();
-  if (!user) return { error: "We can't find this part. Upload it again to ask for a quote." };
+  if (!user) return missing;
   const ownerId = user.id;
+  const reasons = await whyNoPrice({ partId, ownerId, configuration, quantity });
 
-  const price =
-    configuration && (await priceConfiguration({ partId, ownerId, configuration, quantity }));
-  const issues = price?.status === "unavailable" ? price.issues : [];
-
-  const requestId = await db().transaction(async (tx) => {
+  return db().transaction(async (tx) => {
     // Locked, so pressing Send twice can't make two requests.
     const [part] = await tx
-      .select()
+      .select({ id: parts.id })
       .from(parts)
-      .where(and(ownedPart(partId, ownerId), eq(parts.status, "ready")))
+      .where(and(ownedPart(partId, ownerId), ne(parts.status, "uploading")))
       .for("update");
-    if (!part?.analysis) return null;
-    const [open] = await tx
-      .select({ id: customQuoteRequests.id })
-      .from(customQuoteRequests)
-      .where(
-        and(
-          eq(customQuoteRequests.partId, partId),
-          eq(customQuoteRequests.ownerId, ownerId),
-          inArray(customQuoteRequests.status, ["new", "in_review"]),
-        ),
-      )
-      .limit(1);
-    if (open) return open.id;
-
-    const reasons = [...blockingWarnings(part.analysis), ...issues].map(({ message }) => message);
+    if (!part) return missing;
+    const open = await openQuoteRequest(partId, tx);
+    if (open) return { requestId: open.id };
     const [request] = await tx
       .insert(customQuoteRequests)
-      .values({
-        ownerId,
-        partId,
-        configuration,
-        quantity,
-        ...contact,
-        reasons: [...new Set(reasons)],
-      })
+      .values({ ownerId, partId, configuration, quantity, ...contact, reasons })
       .returning({ id: customQuoteRequests.id });
-    return request.id;
+    return { requestId: request.id };
   });
-  if (!requestId) return { error: "We can't find this part. Upload it again to ask for a quote." };
-  redirect(`/quotes/${requestId}`);
+}
+
+/** What the customer was told. Empty when they could have bought it but asked anyway. */
+async function whyNoPrice(input: {
+  partId: string;
+  ownerId: string;
+  configuration: PartConfiguration | null;
+  quantity: number;
+}) {
+  const { configuration, ...rest } = input;
+  const part = await getPart(input);
+  if (part?.status === "failed") return [part.error.message];
+  const options = await getPartOptions(input);
+  if (options && options.blocked.length > 0) return options.blocked.map((issue) => issue.message);
+  const price = configuration && (await priceConfiguration({ ...rest, configuration }));
+  return price?.status === "unavailable" ? price.issues.map((issue) => issue.message) : [];
 }

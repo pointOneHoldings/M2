@@ -12,7 +12,13 @@ export type PartView = {
   svgUrl: string | null;
 } & (
   | { status: "uploading" | "analyzing"; analysis: null; error: null }
-  | { status: "ready"; analysis: PartAnalysis; error: null }
+  | {
+      status: "ready";
+      analysis: PartAnalysis;
+      /** Changes when the part is measured again. Prices are asked for this measurement. */
+      measuredAt: string;
+      error: null;
+    }
   | { status: "failed"; analysis: null; error: { message: string; retryable: boolean } }
 );
 
@@ -36,8 +42,12 @@ const number = (value: number, digits: number) =>
 
 export const formatInches = (value: number) => `${number(value, 3)} in`;
 
+/** The unit to show a file's size in: the customer's own, or the nearest to it. */
+export const displayUnit = ({ units }: PartAnalysis): LengthUnit =>
+  units.used === "in" || units.used === "ft" ? "in" : "mm";
+
 /** Such as `12 × 8 in`. Leaves out the zero thickness of a drawing. */
-export function formatSize(analysis: PartAnalysis, unit: LengthUnit) {
+export function formatSize(analysis: PartAnalysis, unit = displayUnit(analysis)) {
   const sides = analysis.sizeIn.filter((side) => side > 0);
   const text = sides.map((side) => (unit === "in" ? number(side, 3) : number(side * MM_PER_IN, 1)));
   return `${text.join(" × ")} ${unit}`;
@@ -46,6 +56,12 @@ export function formatSize(analysis: PartAnalysis, unit: LengthUnit) {
 /** Problems that mean a person has to price the part. */
 export const blockingWarnings = (analysis: PartAnalysis) =>
   analysis.warnings.filter((warning) => warning.severity === "blocking");
+
+/** What the customer should check before ordering. Units have their own question. */
+export const fileNotes = (analysis: PartAnalysis) =>
+  analysis.warnings.filter(
+    (warning) => warning.severity !== "info" && warning.code !== "units_assumed",
+  );
 
 export const needsCustomQuote = (analysis: PartAnalysis) =>
   analysis.kind === "unsupported" || blockingWarnings(analysis).length > 0;
