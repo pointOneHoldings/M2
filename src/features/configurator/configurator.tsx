@@ -65,6 +65,7 @@ export function Configurator({
   const [choices, setChoices] = useState(() => initialChoices(analysis, options, saved));
   const [quantityText, setQuantityText] = useState(String(initialQuantity));
   const [firstStep] = useState(() => (saved ? "material" : "method"));
+  const [stepBeforeQuote, setStepBeforeQuote] = useState<string>(firstStep);
   const [cartError, setCartError] = useState<string>();
   const [adding, startAdding] = useTransition();
   const [, startSaving] = useTransition();
@@ -104,6 +105,11 @@ export function Configurator({
     const params = new URLSearchParams(window.location.search);
     params.set("step", id);
     window.history.pushState(null, "", `?${params}`);
+  }
+
+  function askForQuote() {
+    setStepBeforeQuote(step.id);
+    goTo("quote");
   }
 
   function change(changes: Partial<Choices>) {
@@ -167,7 +173,7 @@ export function Configurator({
           reasons={(customQuoteOnly ? options.blocked : unpriceable).map(({ message }) => message)}
           contact={contact}
           request={request}
-          onBack={customQuoteOnly ? null : () => goTo(step.id)}
+          onBack={customQuoteOnly ? null : () => goTo(stepBeforeQuote)}
         />
       </div>
     );
@@ -204,10 +210,10 @@ export function Configurator({
             setCartError(undefined);
             setQuantityText(text);
           }}
-          onAskForQuote={unpriceable.length > 0 ? null : () => goTo("quote")}
+          onAskForQuote={unpriceable.length > 0 ? null : askForQuote}
         >
           {unpriceable.length > 0 ? (
-            <Button className="w-full" onClick={() => goTo("quote")}>
+            <Button className="w-full" onClick={askForQuote}>
               Ask for a custom quote
             </Button>
           ) : next ? (
