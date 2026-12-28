@@ -55,7 +55,8 @@ export function UnitsControl({
             Your file didn&apos;t say its units. Is this the right size?
           </span>
         ) : (
-          units.used !== "in" && units.used !== "mm" && <span>Your file is drawn in {units.used}.</span>
+          units.used !== "in" &&
+          units.used !== "mm" && <span>Your file is drawn in {units.used}.</span>
         )}
       </div>
       {error && <ErrorText>{error}</ErrorText>}

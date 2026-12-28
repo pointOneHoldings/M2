@@ -15,6 +15,13 @@
       "when": 1798435696308,
       "tag": "0001_pricing_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798435765017,
+      "tag": "0002_analysis_run",
+      "breakpoints": true
     }
   ]
 }

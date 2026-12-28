@@ -37,9 +37,7 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
   );
   const options =
     part.status === "ready" ? await getPartOptions({ partId, ownerId: user.id }) : null;
-  const contact = user.isGuest
-    ? { name: "", email: "" }
-    : { name: user.name, email: user.email };
+  const contact = user.isGuest ? { name: "", email: "" } : { name: user.name, email: user.email };
   const [cartItem, request] = await Promise.all([
     item ? getCartItem(item) : null,
     latestQuoteRequest(partId, user.id),
@@ -67,6 +65,8 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
     );
 
   const editing = cartItem?.partId === partId ? cartItem : null;
+  // A person's quote has nothing to choose, so editing its line starts from the part instead.
+  const quoted = editing?.configuration.process === "custom" ? null : editing?.configuration;
   return (
     <div className="space-y-6">
       {heading}
@@ -75,7 +75,7 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
         key={part.measuredAt}
         part={part}
         options={options}
-        saved={editing?.configuration ?? part.configuration}
+        saved={quoted ?? part.configuration}
         initialQuantity={quantity ?? editing?.quantity ?? 1}
         cartItemId={editing && item ? item : null}
         contact={contact}

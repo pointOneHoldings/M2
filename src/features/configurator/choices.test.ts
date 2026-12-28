@@ -50,6 +50,7 @@ const service = (id: string, extra = {}) => ({
 
 const options: PartOptions = {
   process: "sheet",
+  blocked: [],
   materials: [
     material("a", stock("a-thin", "thin"), stock("a-thick", "thick", true)),
     material("b", stock("b-thin", "thin"), stock("b-mid", "mid")),

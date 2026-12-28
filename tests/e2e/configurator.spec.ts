@@ -34,10 +34,15 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
 
-  // The choices are there on the next visit.
+  // The choices are there on the next visit, and when going back to the page.
   await page.goto("/parts");
   await card(page, "plate").getByRole("link", { name: "Configure" }).click();
   await expect(page.getByRole("radio", { name: "1/4 in" })).toBeChecked();
+  await page.getByText("3/8 in", { exact: true }).click();
+  await page.getByRole("link", { name: "Your parts" }).click();
+  await expect(page.getByRole("heading", { name: "Your parts" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("radio", { name: "3/8 in" })).toBeChecked();
 });
 
 test("a tube only offers tube", async ({ page }) => {
@@ -58,11 +63,20 @@ test("a part we can't price asks for a custom quote, and others can't open it", 
   await upload(page, file("unsupported.step"));
   await card(page, "unsupported").getByRole("link", { name: "Get a quote" }).click();
   await expect(page.getByText("This part is a solid block")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send request" })).toBeVisible();
 
+  // Someone with parts of their own.
   const stranger = await browser.newPage();
+  await stranger.goto("/");
+  await upload(stranger, file("theirs.dxf"));
+  await expect(card(stranger, "theirs")).toContainText("Flat part");
   expect((await stranger.goto(page.url()))?.status()).toBe(404);
   await stranger.close();
+
+  await page.getByLabel("Name").fill("Sam Rivera");
+  await page.getByLabel("Email").fill("sam@example.com");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page).toHaveURL(/\/quotes\//);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("unsupported");
 });
 
 test("rename and remove a part in the library", async ({ page }) => {

@@ -59,7 +59,13 @@ export function CustomQuoteForm({
   return (
     <Card className="space-y-5">
       <div>
-        <h2 id={STEP_HEADING} tabIndex={-1} className="text-xl outline-none font-semibold tracking-tight">Get a custom quote</h2>
+        <h2
+          id={STEP_HEADING}
+          tabIndex={-1}
+          className="text-xl outline-none font-semibold tracking-tight"
+        >
+          Get a custom quote
+        </h2>
         <p className="mt-1 text-sm text-muted">
           We&apos;ll look at your part and email you a price.
         </p>

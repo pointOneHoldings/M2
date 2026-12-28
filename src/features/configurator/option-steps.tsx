@@ -26,7 +26,9 @@ function StepHeading({ title, children }: { title: string; children?: ReactNode 
         id={STEP_HEADING}
         tabIndex={-1}
         className="text-xl font-semibold tracking-tight outline-none"
-      >{title}</h2>
+      >
+        {title}
+      </h2>
       {children && <p className="mt-1 text-sm text-muted">{children}</p>}
     </div>
   );

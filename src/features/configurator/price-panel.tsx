@@ -56,7 +56,9 @@ export function PricePanel({
         {!hasMaterial ? (
           <p className="text-sm text-muted">Choose a material to see your price.</p>
         ) : idle ? (
-          <p className="text-sm text-muted">Enter a quantity from 1 to 100,000 to see your price.</p>
+          <p className="text-sm text-muted">
+            Enter a quantity from 1 to 100,000 to see your price.
+          </p>
         ) : error ? (
           <div className="space-y-2">
             <ErrorText>{error}</ErrorText>

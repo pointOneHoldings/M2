@@ -1,15 +1,17 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, test, vi } from "vitest";
 import { cadResponseSchema, type CadRequest, type CadResponse } from "@/contracts/cad";
-import { db, files, parts, quotes, rateCards, user } from "@/db";
+import { customQuoteRequests, db, files, parts, sheetStock, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { saveQuote } from "@/features/pricing";
 import { readCadFile } from "@/server/cad-reader";
 import { startUpload } from "@/server/files";
+import { moveGuestData } from "@/server/guests";
 import { localStorage } from "@/server/storage";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import unreadable from "../../../contracts/cad-reader/examples/response.error.json";
 import { analyzePart } from "./analyze";
-import { listParts } from "./queries";
+import { getPart, listParts } from "./queries";
 
 vi.mock("@/server/cad-reader");
 const reader = vi.mocked(readCadFile);
@@ -78,7 +80,7 @@ test("says when the file never arrived, and hides the part from the library", as
 
 test("another customer can't analyze or see the part", async () => {
   const { id: partId } = await newPart(ownerId);
-  expect(await analyzePart({ partId, ownerId: await newOwner() })).toBeNull();
+  expect(await analyzePart({ partId, ownerId: await newOwner() })).toBe("not_found");
   expect(reader).not.toHaveBeenCalled();
 });
 
@@ -97,26 +99,71 @@ test("units can't change once the part has a price", async () => {
   const { id: partId } = await newPart(ownerId);
   await analyzePart({ partId, ownerId });
   await seedCatalog(db());
-  const [card] = await db().select().from(rateCards);
-  await db()
-    .insert(quotes)
-    .values({
-      partId,
-      rateCardId: card.id,
-      configuration: {
-        process: "sheet",
-        sheetStockId: crypto.randomUUID(),
-        bends: null,
-        services: [],
-      },
-      quantity: 1,
-      unitPriceCents: 500,
-      totalCents: 500,
-      productionDays: 5,
-      expiresAt: new Date(),
-    });
+  const [stock] = await db().select().from(sheetStock);
+  const quote = await saveQuote({
+    partId,
+    ownerId,
+    configuration: { process: "sheet", sheetStockId: stock.id, bends: null, services: [] },
+    quantity: 1,
+  });
+  expect(quote).toHaveProperty("quote");
   expect(await analyzePart({ partId, ownerId, units: "mm" })).toBe("already_quoted");
   expect(reader).toHaveBeenCalledTimes(1);
+});
+
+test("units can't change while someone is working on a custom quote", async () => {
+  const { id: partId } = await newPart(ownerId);
+  await analyzePart({ partId, ownerId });
+  const [request] = await db()
+    .insert(customQuoteRequests)
+    .values({ ownerId, partId, quantity: 1, contactName: "Test", contactEmail: "a@example.com" })
+    .returning();
+  expect(await analyzePart({ partId, ownerId, units: "mm" })).toBe("already_quoted");
+  await db()
+    .update(customQuoteRequests)
+    .set({ status: "declined" })
+    .where(eq(customQuoteRequests.id, request.id));
+  expect(await analyzePart({ partId, ownerId, units: "mm" })).toMatchObject({ status: "ready" });
+});
+
+test("a failed attempt to change the units leaves the part as it was", async () => {
+  const { id: partId } = await newPart(ownerId);
+  const before = await analyzePart({ partId, ownerId });
+  reader.mockResolvedValue(cadResponseSchema.parse(unreadable));
+  expect(await analyzePart({ partId, ownerId, units: "mm" })).toBe("units_failed");
+  expect(await getPart({ partId, ownerId })).toEqual(before);
+  expect(await previewsOf(ownerId)).toHaveLength(2);
+  const [row] = await db().select().from(parts).where(eq(parts.id, partId));
+  expect(row.unitsOverride).toBeNull();
+});
+
+test("signing in while the file is being read keeps the result", async () => {
+  const account = await newOwner();
+  const { id: partId } = await newPart(ownerId);
+  reader.mockImplementation(async (request) => {
+    await moveGuestData({ guestId: ownerId, userId: account });
+    return readsFlatPart(request);
+  });
+  await analyzePart({ partId, ownerId });
+  expect(await getPart({ partId, ownerId: account })).toMatchObject({
+    status: "ready",
+    glbUrl: expect.any(String),
+    svgUrl: expect.any(String),
+  });
+});
+
+test("our own faults aren't blamed on the customer's file", async () => {
+  reader.mockResolvedValue({
+    contractVersion: 1,
+    readerVersion: "0.1.0",
+    status: "error",
+    error: { code: "unauthorized", message: "Bad bearer token", retryable: false },
+  });
+  const { id: partId } = await newPart(ownerId);
+  expect(await analyzePart({ partId, ownerId })).toMatchObject({
+    status: "failed",
+    error: { message: "We couldn't read this file just now. Please try again.", retryable: true },
+  });
 });
 
 test("an unreadable file fails with the reader's reason and leaves no previews", async () => {
@@ -145,7 +192,7 @@ test("an analysis that was cut off can be tried again, and its late answer is ig
   await vi.waitFor(() => expect(reader).toHaveBeenCalledTimes(1));
   await db()
     .update(parts)
-    .set({ updatedAt: new Date(Date.now() - 10 * 60_000) })
+    .set({ analysisStartedAt: new Date(Date.now() - 10 * 60_000) })
     .where(eq(parts.id, partId));
 
   expect(await analyzePart({ partId, ownerId })).toMatchObject({ status: "ready" });

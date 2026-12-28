@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -9,6 +9,7 @@ import {
   type PartConfiguration,
 } from "@/contracts/configuration";
 import { customQuoteRequests, db, parts } from "@/db";
+import { announceRequest } from "@/features/custom-quotes";
 import { openQuoteRequest } from "@/features/parts/analyze";
 import { getPart, ownedPart } from "@/features/parts/queries";
 import { getPartOptions, priceConfiguration } from "@/features/pricing";
@@ -45,15 +46,14 @@ export async function requestCustomQuote(
 ): Promise<{ requestId: string } | { error: string }> {
   const missing = { error: "We can't find this part. Upload it again to ask for a quote." };
   const parsed = requestSchema.safeParse(input);
-  if (!parsed.success)
-    return { error: "Check your name, email and quantity, then send it again." };
+  if (!parsed.success) return { error: "Check your name, email and quantity, then send it again." };
   const { partId, configuration, quantity, ...contact } = parsed.data;
   const user = await getCurrentUser();
   if (!user) return missing;
   const ownerId = user.id;
   const reasons = await whyNoPrice({ partId, ownerId, configuration, quantity });
 
-  return db().transaction(async (tx) => {
+  const result = await db().transaction(async (tx) => {
     // Locked, so pressing Send twice can't make two requests.
     const [part] = await tx
       .select({ id: parts.id })
@@ -62,13 +62,16 @@ export async function requestCustomQuote(
       .for("update");
     if (!part) return missing;
     const open = await openQuoteRequest(partId, tx);
-    if (open) return { requestId: open.id };
+    if (open) return { requestId: open.id, isNew: false };
     const [request] = await tx
       .insert(customQuoteRequests)
       .values({ ownerId, partId, configuration, quantity, ...contact, reasons })
       .returning({ id: customQuoteRequests.id });
-    return { requestId: request.id };
+    return { requestId: request.id, isNew: true };
   });
+  if ("error" in result) return result;
+  if (result.isNew) await announceRequest(result.requestId);
+  return { requestId: result.requestId };
 }
 
 /** What the customer was told. Empty when they could have bought it but asked anyway. */

@@ -109,7 +109,8 @@ export function toPartView(row: PartRow): PartView {
 
 /** Only the file's own problems are worded for customers. The rest are ours to look into. */
 function customerError(error: PartRow["error"]) {
-  if (error?.code.startsWith("file_")) return { message: error.message, retryable: error.retryable };
+  if (error?.code.startsWith("file_"))
+    return { message: error.message, retryable: error.retryable };
   // A bad secret or request is our mistake, and trying again works once it's fixed.
   const ours = error?.code === "unauthorized" || error?.code === "invalid_request";
   const retryable = !error || ours || error.retryable;

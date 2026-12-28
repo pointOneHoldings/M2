@@ -15,12 +15,13 @@ type Item = {
   partId?: string;
 };
 
-type Upload = Item & (
-  | { state: "uploading"; progress: number }
-  | { state: "measuring" }
-  | { state: "failed"; message: string; canRetry: boolean }
-  | { state: "done"; part: PartView }
-);
+type Upload = Item &
+  (
+    | { state: "uploading"; progress: number }
+    | { state: "measuring" }
+    | { state: "failed"; message: string; canRetry: boolean }
+    | { state: "done"; part: PartView }
+  );
 
 /** The front door: drop files, watch them upload, check the size, configure. */
 export function Uploader() {
