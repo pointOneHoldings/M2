@@ -104,7 +104,7 @@ export function describeExtras(choices: Choices, analysis: PartAnalysis, options
     ? choices.bends.flatMap(({ angleDeg, direction }, index) =>
         angleDeg !== null || direction !== null
           ? [
-              `Bend ${index + 1}: ${angleDeg === null ? "angle not set" : `${angleDeg}°`} ${direction ?? ""}`.trim(),
+              `Bend ${index + 1}: ${angleDeg === null ? "angle not set" : `${angleDeg}°`}, ${direction ?? "direction not set"}`,
             ]
           : [],
       )
@@ -115,5 +115,5 @@ export function describeExtras(choices: Choices, analysis: PartAnalysis, options
     const option = service.options.find(({ id }) => id === optionId);
     return [option ? `${service.name}: ${option.name}` : service.name];
   });
-  return [...bends, ...services].join(", ");
+  return [...bends, ...services].join("; ");
 }

@@ -123,6 +123,6 @@ test("choices are put in words for a quote without a material", () => {
       { angleDeg: null, direction: null },
     ],
   };
-  expect(describeExtras(choices, drawing, options)).toMatch(/^Bend 1: 90° up/);
+  expect(describeExtras(choices, drawing, options)).toMatch(/^Bend 1: 90°, up/);
   expect(describeExtras(choices, drawing, options)).not.toContain("Bend 2");
 });

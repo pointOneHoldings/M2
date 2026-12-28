@@ -35,13 +35,15 @@ export function Uploader() {
   const [takeTurn] = useState(() => limitTo(MEASURED_AT_ONCE));
 
   // Files that haven't been measured aren't in the library yet, so leaving would lose them.
-  const working = uploads.some(({ state }) => state === "uploading" || state === "measuring");
+  const unfinished = uploads.some((upload) =>
+    upload.state === "failed" ? upload.canRetry : upload.state !== "done",
+  );
   useEffect(() => {
-    if (!working) return;
+    if (!unfinished) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [working]);
+  }, [unfinished]);
 
   const update = useCallback((next: Upload) => {
     setUploads((all) => all.map((upload) => (upload.key === next.key ? next : upload)));
