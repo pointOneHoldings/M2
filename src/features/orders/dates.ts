@@ -8,7 +8,7 @@ const calendarDay = new Intl.DateTimeFormat("en-CA", { timeZone: siteConfig.time
  */
 export function addBusinessDays(from: Date, days: number): Date {
   const day = new Date(`${calendarDay.format(from)}T17:00:00Z`);
-  for (let left = days; left > 0; ) {
+  for (let left = days; left > 0;) {
     day.setUTCDate(day.getUTCDate() + 1);
     if (day.getUTCDay() % 6 !== 0) left--;
   }

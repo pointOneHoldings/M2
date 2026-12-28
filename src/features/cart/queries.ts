@@ -1,20 +1,11 @@
 import "server-only";
-import { and, asc, count, desc, eq, lte } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { cache } from "react";
-import type { SavedQuote } from "@/contracts/pricing";
-import {
-  cartItems,
-  carts,
-  db,
-  files,
-  parts,
-  quotes,
-  rateCards,
-  shippingRates,
-  type Queryable,
-} from "@/db";
-import { getCurrentUser } from "@/server/session";
 import { z } from "zod";
+import type { SavedQuote } from "@/contracts/pricing";
+import { cartItems, carts, db, files, parts, quotes, shippingRates, type Queryable } from "@/db";
+import { getActiveRateCard } from "@/features/pricing";
+import { getCurrentUser } from "@/server/session";
 import { describeConfigurations } from "./catalog";
 import { shippedPart, shippingOptions, type ShippingOption } from "./shipping";
 
@@ -55,17 +46,6 @@ export const countCartItems = cache(async (ownerId: string) => {
     .where(and(eq(carts.ownerId, ownerId), eq(carts.status, "active")));
   return row.items;
 });
-
-/** The rates in force now. Null before any have been set. */
-export async function activeRateCard(tx: Queryable = db()) {
-  const [card] = await tx
-    .select()
-    .from(rateCards)
-    .where(lte(rateCards.activeFrom, new Date()))
-    .orderBy(desc(rateCards.activeFrom))
-    .limit(1);
-  return card ?? null;
-}
 
 export type CartLine = Awaited<ReturnType<typeof loadLines>>[number];
 
@@ -125,7 +105,7 @@ export type Cart = {
 /** The owner's cart with everything checkout needs, from the saved prices and today's rates. */
 export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Cart> {
   const lines = await loadLines(ownerId, tx);
-  const card = await activeRateCard(tx);
+  const card = await getActiveRateCard(tx);
   const rates = card
     ? await tx
         .select()
@@ -159,4 +139,3 @@ export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Ca
               : null,
   };
 }
-
