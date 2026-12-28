@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  numeric,
   pgEnum,
   pgSequence,
   pgTable,
@@ -15,8 +16,8 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Address } from "@/contracts/address";
 import type { PartAnalysis } from "@/contracts/cad";
-import type { PartConfiguration } from "@/contracts/configuration";
-import type { CostBreakdown } from "@/contracts/pricing";
+import type { PartConfiguration, QuotedConfiguration } from "@/contracts/configuration";
+import type { CostBreakdown, PartShipping } from "@/contracts/pricing";
 import { user } from "./auth";
 import { rateCards } from "./catalog";
 import { bigCents, cents, createdAt, id, json, time, updatedAt } from "./columns";
@@ -30,6 +31,7 @@ export const customQuoteStatus = pgEnum("custom_quote_status", [
   "answered",
   "declined",
 ]);
+/** pending_payment → paid, or in_review first for a large order → in_production → shipped → delivered */
 export const orderStatus = pgEnum("order_status", [
   "pending_payment",
   "in_review",
@@ -57,24 +59,39 @@ export const quotes = pgTable(
     source: quoteSource("source").notNull().default("instant"),
     /** Null only for a custom quote, which a person priced. */
     rateCardId: uuid("rate_card_id").references(() => rateCards.id),
-    configuration: json<PartConfiguration>("configuration").notNull(),
+    configuration: json<QuotedConfiguration>("configuration").notNull(),
+    /** The measurements that were priced. Correcting a part's units changes the part, not this. */
+    analysis: json<PartAnalysis>("analysis").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),
     totalCents: bigCents("total_cents").notNull(),
     productionDays: integer("production_days").notNull(),
-    /** Our cost and margin. Admin only: never send it to a customer. */
-    costBreakdown: json<CostBreakdown>("cost_breakdown"),
+    unitWeightLb: numeric("unit_weight_lb", { precision: 10, scale: 4, mode: "number" }).notNull(),
+    unitSizeIn: json<PartShipping["unitSizeIn"]>("unit_size_in").notNull(),
     expiresAt: time("expires_at").notNull(),
     createdAt: createdAt(),
   },
   (t) => [
     index("quotes_part_idx").on(t.partId),
     check("quotes_quantity_positive", sql`${t.quantity} > 0`),
+    check("quotes_weight_positive", sql`${t.unitWeightLb} > 0`),
     check("quotes_price_positive", sql`${t.unitPriceCents} > 0`),
     check("quotes_total", sql`${t.totalCents} = ${t.unitPriceCents}::bigint * ${t.quantity}`),
     check("quotes_rate_card", sql`${t.source} = 'custom' or ${t.rateCardId} is not null`),
+    check(
+      "quotes_custom_source",
+      sql`${t.source} = 'custom' or ${t.configuration}->>'process' <> 'custom'`,
+    ),
   ],
 );
+
+/** Our cost and margin, kept apart so that reading a quote can't leak them. Admin only. */
+export const quoteCosts = pgTable("quote_costs", {
+  quoteId: uuid("quote_id")
+    .primaryKey()
+    .references(() => quotes.id, { onDelete: "cascade" }),
+  breakdown: json<CostBreakdown>("breakdown").notNull(),
+});
 
 export const carts = pgTable(
   "carts",
@@ -198,7 +215,7 @@ export const orders = pgTable(
   ],
 );
 
-/** Copies what was bought, so later edits to a part can't change an order. */
+/** Copies what was bought from the quote, not from the part, which may have changed since. */
 export const orderItems = pgTable(
   "order_items",
   {
@@ -215,7 +232,7 @@ export const orderItems = pgTable(
     partName: text("part_name").notNull(),
     /** Readable summary, such as `Steel A36, 1/4 in, deburred`. */
     description: text("description").notNull(),
-    configuration: json<PartConfiguration>("configuration").notNull(),
+    configuration: json<QuotedConfiguration>("configuration").notNull(),
     analysis: json<PartAnalysis>("analysis").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: cents("unit_price_cents").notNull(),

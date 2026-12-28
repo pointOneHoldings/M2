@@ -1,5 +1,5 @@
 /**
- * A starter catalog so the store works before MachineTop's real numbers arrive.
+ * A starter catalog so the store works before the real numbers arrive.
  *
  * EVERY RATE AND LIMIT HERE IS A PLACEHOLDER. They only need to look plausible.
  */

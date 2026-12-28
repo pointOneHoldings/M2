@@ -23,7 +23,7 @@ export async function readCadFile(
 
   const request: CadRequest = { contractVersion: CAD_CONTRACT_VERSION, ...input };
   try {
-    const response = await fetch(new URL("/analyze", CAD_READER_URL), {
+    const response = await fetch(`${CAD_READER_URL.replace(/\/+$/, "")}/analyze`, {
       method: "POST",
       headers: {
         "content-type": "application/json",

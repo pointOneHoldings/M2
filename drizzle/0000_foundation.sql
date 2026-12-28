@@ -86,6 +86,7 @@ CREATE TABLE "rate_cards" (
 	"waste_factor" numeric(5, 3) NOT NULL,
 	"min_order_cents" integer NOT NULL,
 	"review_order_cents" integer,
+	"quantity_breaks" jsonb DEFAULT '[1,2,10,50,100,1000]'::jsonb NOT NULL,
 	"quantity_discounts" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"production_days" integer NOT NULL,
 	"quote_valid_days" integer DEFAULT 30 NOT NULL,
@@ -319,23 +320,32 @@ CREATE TABLE "orders" (
 	CONSTRAINT "orders_total" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" + "orders"."shipping_cents" + "orders"."tax_cents")
 );
 --> statement-breakpoint
+CREATE TABLE "quote_costs" (
+	"quote_id" uuid PRIMARY KEY NOT NULL,
+	"breakdown" jsonb NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "quotes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"part_id" uuid NOT NULL,
 	"source" "quote_source" DEFAULT 'instant' NOT NULL,
 	"rate_card_id" uuid,
 	"configuration" jsonb NOT NULL,
+	"analysis" jsonb NOT NULL,
 	"quantity" integer NOT NULL,
 	"unit_price_cents" integer NOT NULL,
 	"total_cents" bigint NOT NULL,
 	"production_days" integer NOT NULL,
-	"cost_breakdown" jsonb,
+	"unit_weight_lb" numeric(10, 4) NOT NULL,
+	"unit_size_in" jsonb NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "quotes_quantity_positive" CHECK ("quotes"."quantity" > 0),
+	CONSTRAINT "quotes_weight_positive" CHECK ("quotes"."unit_weight_lb" > 0),
 	CONSTRAINT "quotes_price_positive" CHECK ("quotes"."unit_price_cents" > 0),
 	CONSTRAINT "quotes_total" CHECK ("quotes"."total_cents" = "quotes"."unit_price_cents"::bigint * "quotes"."quantity"),
-	CONSTRAINT "quotes_rate_card" CHECK ("quotes"."source" = 'custom' or "quotes"."rate_card_id" is not null)
+	CONSTRAINT "quotes_rate_card" CHECK ("quotes"."source" = 'custom' or "quotes"."rate_card_id" is not null),
+	CONSTRAINT "quotes_custom_source" CHECK ("quotes"."source" = 'custom' or "quotes"."configuration"->>'process' <> 'custom')
 );
 --> statement-breakpoint
 CREATE TABLE "shipments" (
@@ -383,6 +393,7 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_order_id_orders_id_fk" FOR
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_quote_id_quotes_id_fk" FOREIGN KEY ("quote_id") REFERENCES "public"."quotes"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "quote_costs" ADD CONSTRAINT "quote_costs_quote_id_quotes_id_fk" FOREIGN KEY ("quote_id") REFERENCES "public"."quotes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_rate_card_id_rate_cards_id_fk" FOREIGN KEY ("rate_card_id") REFERENCES "public"."rate_cards"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "shipments" ADD CONSTRAINT "shipments_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
