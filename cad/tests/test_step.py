@@ -364,6 +364,12 @@ def test_strip_bent_into_a_ring_is_not_thick_plate(read_step):
     assert read_step(ring)["kind"] != "flat"
 
 
+def test_ring_with_a_lap_is_not_thick_plate(read_step):
+    ring = cut(box(6, 1, 4), box(5.6, 3, 3.6, (0.2, -1, 0.2)))
+    part = read_step(fuse(ring, box(2.5, 1, 0.2, (1, 0, 0.2))))
+    assert part["kind"] == "unsupported"
+
+
 def test_suspicious_size(read_step):
     assert codes(read_step(box(0.08, 0.04, 0.002))) == ["scale_suspicious"]
     assert codes(read_step(rect_tube(2, 2, 300, 0.12))) == ["scale_suspicious"]

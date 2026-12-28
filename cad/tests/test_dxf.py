@@ -229,6 +229,7 @@ def test_hidden_block_is_left_out(read_dxf):
         ("MarkLines", "unsupported"),
         ("Bend Marks", "unsupported"),
         ("Markup", "flat"),
+        ("SheetMarkup", "flat"),
         ("Remarks", "flat"),
         ("BEND", "unsupported"),
         ("SheetBend", "unsupported"),
@@ -288,8 +289,8 @@ disc = Point(0, 0).buffer(1, 64)
         (shapely.box(0, 0, 9, 5) | shapely.box(0, 0, 20, 0.1) | shapely.box(10, -5, 20, 0.1), 0.1),
         (shapely.box(0, 0, 3, 3) | shapely.box(2.4, 2.2, 6, 6), 1.0),  # overlap at the corners
         (  # A leaf shape: its pointed tips aren't passages.
-            Point(0, 4.975).buffer(5, 64) & Point(0, -4.975).buffer(5, 64),
-            0.05,
+            Point(0, 0.75).buffer(1, 64) & Point(0, -0.75).buffer(1, 64),
+            0.5,
         ),
         # A slit that tapers from 0.1 to a blunt 0.02 end.
         (shapely.box(-2, -1, 0, 1) | Polygon([(0, -0.05), (0, 0.05), (2, 0.01), (2, -0.01)]), 0.02),
@@ -412,6 +413,13 @@ def test_same_size_cutouts_are_measured_separately():
     assert [h.width for h in classify_holes([wide, thin])] == close([1, 0.5])
 
 
+def test_many_slits():
+    """A detailed outline is made simpler to compare, but not so far that its slits vanish."""
+    slits = [shapely.box(x / 10, 0.9, x / 10 + 0.02, 2) for x in range(130)]
+    comb = shapely.union_all([shapely.box(0, 0, 13, 1), *slits])
+    assert classify_holes([comb])[0].width == close(0.02)
+
+
 @pytest.mark.parametrize("diameter", [1 / 16, 3 / 16])
 def test_exact_hole_sizes(read_dxf, diameter):
     """The store compares these with its smallest hole, so a hair too small matters."""
@@ -478,6 +486,20 @@ def test_dash_dot_dot_bend(read_dxf):
     assert read_dxf(draw)["bends"][0]["lengthIn"] > 9.5
 
 
+def test_phantom_line_bend(read_dxf):
+    """Its gaps are as long as its short dashes."""
+
+    def draw(space):
+        lines(space, [(0, 0), (14, 0), (14, 4), (0, 4)])
+        x = 0
+        while x < 13.9:
+            for length in (0.875, 0.175, 0.175):
+                space.add_line((x, 2), (x + length, 2), dxfattribs={"layer": "BEND"})
+                x += length + 0.175
+
+    assert read_dxf(draw)["bends"][0]["lengthIn"] > 13.8
+
+
 def test_filled_shapes(read_dxf):
     def solid(space):
         lines(space, SQUARE)
@@ -510,7 +532,7 @@ def fill(space, points):
     space.add_hatch().paths.add_polyline_path(points)
 
 
-@pytest.mark.parametrize("layer", ["Centerline", "Center Mark (ANSI)", "HIDDEN"])
+@pytest.mark.parametrize("layer", ["Centerline", "Center Mark (ANSI)", "Defpoints", "HIDDEN"])
 @pytest.mark.parametrize(
     "draw",
     [
@@ -519,6 +541,9 @@ def fill(space, points):
         lambda s, a: s.add_line((2, 0), (2, 5), dxfattribs=a),
         lambda s, a: s.add_line((2, -1), (2, 6), dxfattribs=a),
         lambda s, a: s.add_lwpolyline([(1, 0), (1, 1), (2, 1), (2, 0)], dxfattribs=a),  # notch
+        lambda s, a: s.add_line((2, 1), (2, 2), dxfattribs=a),
+        lambda s, a: s.add_solid([(1, 1), (2, 1), (1, 2), (2, 2)], dxfattribs=a),
+        lambda s, a: s.add_3dface([(1, 1), (2, 1), (2, 2)], dxfattribs=a),
         lambda s, a: fill(s, [(1, 1), (2, 1), (2, 2)]),
     ],
 )
@@ -528,18 +553,18 @@ def test_never_prices_without_a_possible_cutout_or_bend(read_dxf, draw, layer):
 
 
 @pytest.mark.parametrize(
-    ("draw", "severities"),
+    "draw",
     [
-        (lambda s, a: s.add_line((2, 1), (2, 2), dxfattribs=a), ["info", "warning"]),
-        (lambda s, a: s.add_circle((9, 9), 1, dxfattribs=a), ["info"]),  # beside the part
-        (lambda s, a: lines(s, SQUARE, **a), ["info"]),  # the outline again
-        (lambda s, a: fill(s, SQUARE), ["info"]),
+        lambda s, a: s.add_circle((9, 9), 1, dxfattribs=a),  # beside the part
+        lambda s, a: lines(s, SQUARE, **a),  # the outline again
+        lambda s, a: fill(s, SQUARE),
+        lambda s, a: s.add_line((2, 1), (2, 2), dxfattribs={"layer": "IV_TANGENT"}),
     ],
 )
-def test_harmless_lines_left_out(read_dxf, draw, severities):
+def test_harmless_lines_left_out(read_dxf, draw):
     part = read_dxf(aside(draw))
     assert part["kind"] == "flat"
-    assert [w["severity"] for w in part["warnings"]] == severities
+    assert [w["severity"] for w in part["warnings"]] == ["info"]
 
 
 def test_separate_bends_beside_a_long_one(read_dxf):

@@ -48,14 +48,14 @@ BEND_LAYER = _layer_words("bend", "fold")
 # Geometry those programs add by themselves next to the outline. It never matters.
 GENERATED_LAYER = re.compile(
     r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
-    r"|^tangent([_ -]?lines?)?$|^defpoints$",
+    r"|^tangent([_ -]?lines?)?$",
     re.I,
 )
 # Where people draw things that aren't cut. Inventor adds the standard: "Centerline (ANSI)".
 HELPER_LAYER = re.compile(
-    r"^(dimensions?|annotations?|center[_ -]?(lines?|marks?))( \(\w+\))?$", re.I
+    r"^(defpoints|dimensions?|annotations?|center[_ -]?(lines?|marks?))( \(\w+\))?$", re.I
 )
-MARK_LAYER = _layer_words("etch", "engrav", "scribe", "mark(?!up)")
+MARK_LAYER = _layer_words("etch", "engrav", "scribe", "mark(?![uU][pP])")
 
 TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 HARMLESS = {
@@ -297,7 +297,10 @@ def _collect(
 def _outlines(entity: DXFEntity, layer: str, scale: float) -> list[Curve]:
     """The lines of something left out, to see whether it may matter."""
     kind = entity.dxftype()
-    if kind in FILLED:
+    if kind in ("SOLID", "TRACE"):
+        points = np.array([tuple(p) for p in entity.wcs_vertices(close=True)])
+        lines = [(points * scale, 0.0)]
+    elif kind in FILLED:
         paths = ezdxf.path.from_hatch(entity)
         drawn = [np.array([tuple(p) for p in path.flattening(1e-3 / scale)]) for path in paths]
         lines = [(np.vstack([points, points[:1]]) * scale, 0.0) for points in drawn if len(points)]
@@ -306,8 +309,14 @@ def _outlines(entity: DXFEntity, layer: str, scale: float) -> list[Curve]:
             lines = list(_flatten(entity, scale))
         except Unsupported:  # Such as a 3D mesh on a hidden layer.
             return []
-    else:
+    elif kind in TEXT | HARMLESS | {"INSERT"}:
         return []
+    else:
+        raise Unsupported(
+            "ignored_entities",
+            f"This drawing contains {_plain(kind)} on a hidden or construction layer, "
+            "which we can't measure. Delete it if it isn't part of the outline.",
+        )
     return [Curve(points[:, :2], length, layer) for points, length in lines]
 
 
@@ -414,7 +423,7 @@ def _measure(
         )
     part = _nest(loops)
     _check_border(part, annotated, result)
-    _check_left_out(part, others, result)
+    _check_left_out(part, others)
     result.area = part.area
     result.cut_length = sum(loop.length for loop in loops)
     result.cut_starts = len(loops)
@@ -618,25 +627,16 @@ def _check_border(part: Polygon, annotated: bool, result: Analysis) -> None:
     )
 
 
-def _check_left_out(part: Polygon, others: list[Curve], result: Analysis) -> None:
+def _check_left_out(part: Polygon, others: list[Curve]) -> None:
     """Never price a part without something that may be a cutout or a bend.
 
-    That is anything on a bend layer, any closed shape, and any line that runs from edge to edge.
+    Whatever is drawn on the metal may be one. Telling a centre line from a bend, or a leftover
+    from a cutout, takes a guess, and the customer can settle it by deleting the line.
     """
     metal = part.buffer(-2e-3)  # An outline drawn again on another layer doesn't count.
-    middle = Polygon(part.exterior).buffer(-0.02)
     shapely.prepare(metal)
-    # Meet at 0.001 in, so that a square drawn as four lines is one closed shape.
-    lines = [LineString(np.round(c.points, 3)) for c in others]
-    if not any(metal.intersects(line) for line in lines):
-        return
-    suspects = [line for c, line in zip(others, lines, strict=True) if BEND_LAYER.search(c.layer)]
-    merged = shapely.line_merge(MultiLineString([line for line in lines if line.length > 0]))
-    for line in shapely.get_parts(merged):
-        ends = shapely.points(shapely.get_coordinates(line)[[0, -1]])
-        if line.is_closed or not middle.intersects(ends).any():
-            suspects.append(line)
-    for line in suspects:
+    for curve in others:
+        line = LineString(curve.points)
         if metal.intersects(line):
             raise Unsupported(
                 "ignored_entities",
@@ -645,11 +645,6 @@ def _check_left_out(part: Polygon, others: list[Curve], result: Analysis) -> Non
                 "a layer named BEND, and delete the rest.",
                 _at(metal.intersection(line).representative_point().coords[0]),
             )
-    result.warn(
-        "ignored_entities",
-        "warning",
-        "There are construction lines on the part that won't be cut or bent.",
-    )
 
 
 def _direction(layer: str) -> str | None:
@@ -698,7 +693,8 @@ def _join_dashes(spans: list[list[float]]) -> list[list[float]]:
     for low, high in spans[1:]:
         # A gap in a dashed line is shorter than the dashes beside it, except between two dots.
         beside = max(last, high - low)
-        if low - joined[-1][1] <= (longest if beside < DOT else beside):
+        allowed = 1.01 * (longest if beside < DOT else beside) + SAME_POINT
+        if low - joined[-1][1] <= allowed:
             joined[-1][1] = max(joined[-1][1], high)
         else:
             joined.append([low, high])

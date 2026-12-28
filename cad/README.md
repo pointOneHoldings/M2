@@ -47,7 +47,7 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 - **Bends on the same line** count as one bend, even when a cutout splits them. Its length and distances only cover the places that really bend.
 - **Bend lines in a DXF** must be on a layer with `bend` or `fold` in its name. Fusion, Inventor and SolidWorks exports usually do this.
 - **A rectangle around one shape** in a DXF is read as a plate with a cutout, with a warning, unless the shape is just a small hole or slot. If the drawing also has notes or dimensions, it is treated as a border and goes to a custom quote.
-- **Left out of a DXF:** hidden layers, filled areas, and layers for centre lines, dimensions and annotations. If something left out lies on the part and may be a cutout or a bend (a closed shape, a line from edge to edge, or anything on a bend layer), the file goes to a custom quote. Anything else only gives a warning.
+- **Left out of a DXF:** hidden layers, filled areas, and layers for centre lines, dimensions and annotations. If any of it lies on the metal, it may be a cutout or a bend, so the file goes to a custom quote with a note on where to look. Beside the part, it only gives a warning.
 - **Gaps in a DXF outline** up to 0.005 in are closed. Larger ones go to a custom quote.
 - **Engraving layers** (`etch`, `engrave`, `scribe`, `mark`) go to a custom quote, so marks are never cut by mistake.
 - **Square bar** up to 2 in thick is read as flat plate of that thickness. The store checks whether that thickness is in stock.

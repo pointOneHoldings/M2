@@ -68,9 +68,11 @@ def _narrowest(ring: Polygon, width: float) -> float:
     """
     circle = shapely.maximum_inscribed_circle(ring, tolerance=max(width * 1e-4, 1e-6))
     narrowest = 2 * float(circle.length)
-    tolerance = width * 1e-4
+    # Keeps every slit and corner that matters, with few points on curves: every corner is compared
+    # with every side.
+    tolerance = 1e-3 * min(width, 1)
     outline = shapely.orient_polygons(ring).exterior.simplify(tolerance)
-    while len(outline.coords) > 500:  # Every corner is compared with every side.
+    while len(outline.coords) > 1500:
         tolerance *= 2
         outline = outline.simplify(tolerance)
     start = np.asarray(outline.coords)[:-1]
@@ -111,8 +113,17 @@ def _narrowest(ring: Polygon, width: float) -> float:
     gap = others - corners
     look(corners, others, ahead(gap, pointed[:, None]) & ahead(-gap, pointed[None]))
 
-    # A slit that tapers is narrowest at its blunt end: a short side between two walls that face
-    # each other. One that tapers to a point has no such side.
+    # From the middle of each side straight across, for a slit that tapers. Its tip doesn't count,
+    # or every leaf shape would be too narrow to cut.
+    middle = (start + side / 2)[:, None]
+    across = inward @ inward.T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        distance = ((start - middle) * inward).sum(-1) / across
+    feet = middle + np.where(across < 0, distance, 0)[..., None] * inward[:, None]
+    along = ((feet - start) * heading).sum(-1)
+    look(middle, feet, (across < -FACING) & (along >= 0) & (along <= side_length))
+
+    # A blunt end does count: a short side between two walls that face each other.
     next_heading = np.roll(heading, -1, axis=0)
     blunt = ((-before * next_heading).sum(-1) < -FACING) & (side_length > MIN_SLIT)
     blunt &= (-before * inward).sum(-1) < -0.9
