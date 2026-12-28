@@ -8,7 +8,7 @@ import {
   cancelAndRefund,
   confirmDelivery,
   markInProduction,
-  sendToMachineTop,
+  sendToShop,
   type AdminResult,
 } from "./admin-actions";
 import { CARRIERS, type OrderStatus } from "./status";
@@ -53,7 +53,7 @@ export function AdminControls({
         button("Approve for production", () => approveOrder(orderId), "primary")}
       {status === "paid" &&
         hasJobAddress &&
-        button("Send to MachineTop", () => sendToMachineTop(orderId, false), "primary")}
+        button("Send to the shop", () => sendToShop(orderId, false), "primary")}
       {status === "paid" &&
         button(
           "Mark as in production",
@@ -104,8 +104,8 @@ export function AdminControls({
       {status === "in_production" &&
         hasJobAddress &&
         button(
-          jobSent ? "Send the job again" : "Send to MachineTop",
-          () => sendToMachineTop(orderId, true),
+          jobSent ? "Send the job again" : "Send to the shop",
+          () => sendToShop(orderId, true),
           "secondary",
         )}
       {canRefund &&
@@ -113,7 +113,7 @@ export function AdminControls({
           <div className="space-y-3 rounded-md border border-danger p-3 text-sm">
             <p>
               This returns {total} to the customer and can&apos;t be undone.
-              {jobSent && " MachineTop gets an email to stop, but call them too."}
+              {jobSent && " The shop gets an email to stop, but call them too."}
             </p>
             {button(`Refund ${total}`, () => cancelAndRefund(orderId), "primary")}
             <Button

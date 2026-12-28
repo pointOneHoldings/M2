@@ -36,11 +36,11 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
         <div className="space-y-8">
           {job && (
             <Card>
-              <h2 className="mb-2 font-semibold">MachineTop job</h2>
+              <h2 className="mb-2 font-semibold">Shop job</h2>
               <p className="text-sm">
                 {job.sentAt
                   ? `Sent to ${job.sentTo} on ${formatDate(job.sentAt)}.`
-                  : "Not sent to MachineTop."}
+                  : "Not sent to the shop."}
               </p>
               {job.error && (
                 <p className="mt-1 text-sm text-danger">Last try failed: {job.error}</p>
@@ -88,7 +88,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
               orderId={order.id}
               status={order.status}
               jobSent={Boolean(job?.sentAt)}
-              hasJobAddress={Boolean(env().MACHINETOP_EMAIL)}
+              hasJobAddress={Boolean(env().SHOP_EMAIL)}
               total={formatCents(order.totalCents)}
             />
           </Card>

@@ -4,7 +4,7 @@
  * Carriers charge for weight or for size, whichever is more, so each part counts at the larger
  * of the two. Parts are then shared out between boxes that stay under the method's weight limit.
  */
-import type { PartAnalysis } from "@/contracts/cad";
+import type { PartShipping } from "@/contracts/pricing";
 import type { shippingRates } from "@/db/schema";
 
 /** Cubic inches that UPS and FedEx bill as one pound. */
@@ -14,12 +14,7 @@ const PACKING_IN = 1;
 /** More boxes than this is a pallet, which needs a freight quote. */
 const MAX_BOXES = 10;
 
-export type ShippedPart = {
-  /** Largest first. */
-  sizeIn: [number, number, number];
-  weightLb: number;
-  quantity: number;
-};
+export type ShippedPart = PartShipping & { quantity: number };
 
 export type ShippingRate = typeof shippingRates.$inferSelect;
 
@@ -33,30 +28,15 @@ export type ShippingOption = {
   priceCents: number;
 };
 
-/** Size and weight of one part. `thicknessIn` fills in for a DXF, which has none. */
-export function shippedPart(
-  analysis: PartAnalysis,
-  stock: { thicknessIn: number; densityLbPerCuIn: number },
-  quantity: number,
-): ShippedPart {
-  const [length, width, height] = analysis.sizeIn;
-  const sizeIn: ShippedPart["sizeIn"] = [length, width, height || stock.thicknessIn];
-  const volume =
-    analysis.volumeCuIn ??
-    (analysis.areaSqIn && analysis.areaSqIn * stock.thicknessIn) ??
-    // Nothing was measured, so count it as solid: too heavy is safer than too light.
-    sizeIn[0] * sizeIn[1] * sizeIn[2];
-  return { sizeIn, weightLb: volume * stock.densityLbPerCuIn, quantity };
-}
-
 /** Null when the parts can't go by parcel at this rate. */
 function priceParcels(parts: ShippedPart[], rate: ShippingRate): ShippingOption | null {
   const units: { billedLb: number; quantity: number }[] = [];
-  for (const { sizeIn, weightLb, quantity } of parts) {
-    const [length, width, height] = sizeIn.map((side) => side + PACKING_IN * 2);
+  for (const { unitSizeIn, unitWeightLb, quantity } of parts) {
+    const [length, width, height] = unitSizeIn.map((side) => side + PACKING_IN * 2);
     if (length > rate.maxLengthIn) return null;
     if (length + 2 * (width + height) > rate.maxLengthPlusGirthIn) return null;
-    const billedLb = Math.max(weightLb, (sizeIn[0] * sizeIn[1] * sizeIn[2]) / CUBIC_INCHES_PER_LB);
+    const volume = unitSizeIn[0] * unitSizeIn[1] * unitSizeIn[2];
+    const billedLb = Math.max(unitWeightLb, volume / CUBIC_INCHES_PER_LB);
     if (billedLb > rate.maxWeightLb) return null;
     units.push({ billedLb, quantity });
   }

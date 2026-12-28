@@ -1,4 +1,4 @@
-/** What MachineTop opens from its email. No account, no prices and no store navigation needed. */
+/** What the shop opens from its email. No account, no prices and no store navigation needed. */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui";

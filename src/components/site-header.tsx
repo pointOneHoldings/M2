@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { countCartItems } from "@/features/cart/queries";
+import { countCartItems } from "@/features/cart";
 import { siteConfig } from "@/lib/site";
 import { KeepSignedIn } from "./keep-signed-in";
 import { getCurrentUser } from "@/server/session";

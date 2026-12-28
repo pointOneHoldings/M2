@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, orderItems, orders } from "@/db";
-import { addPart } from "@/features/cart/cart";
+import { addPart } from "@/features/cart";
 import { getCurrentUser } from "@/server/session";
 import { closeUnpaidOrders, recordPayment, startPayment } from "./payments";
 import { checkoutSchema, placeOrder, type CheckoutInput } from "./place-order";
@@ -80,6 +80,10 @@ export async function reorder(orderId: string): Promise<ReorderResult> {
   const result: ReorderResult = { added: 0, skipped: [] };
   for (const { item } of items) {
     const { partId, partName, configuration, quantity } = item;
+    if (configuration.process === "custom") {
+      result.skipped.push({ partName, reason: "We priced it by hand, so ask us for a new quote." });
+      continue;
+    }
     const added = await addPart({ ownerId: user!.id, partId, configuration, quantity });
     if (added.ok) result.added++;
     else result.skipped.push({ partName, reason: added.issues[0].message });

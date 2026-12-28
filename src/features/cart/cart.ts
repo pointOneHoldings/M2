@@ -109,9 +109,9 @@ export async function repriceItem(
     .innerJoin(quotes, eq(quotes.id, cartItems.quoteId))
     .where(itemOf(ownerId, itemId));
   if (!item) return { ok: false, message: "This part is no longer in your cart." };
-  if (item.source === "custom")
-    return { ok: false, message: "This price is for a set quantity. Ask us for a new quote." };
   const { partId, configuration } = item;
+  if (item.source === "custom" || configuration.process === "custom")
+    return { ok: false, message: "This price is for a set quantity. Ask us for a new quote." };
   const saved = await saveQuote({ partId, ownerId, configuration, quantity });
   if ("issues" in saved) return { ok: false, message: saved.issues[0].message };
   const updated = await db()

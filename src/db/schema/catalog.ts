@@ -117,6 +117,8 @@ export const rateCards = pgTable(
     minOrderCents: cents("min_order_cents").notNull(),
     /** Orders at or above this wait for an admin before production. */
     reviewOrderCents: cents("review_order_cents"),
+    /** Quantities the configurator shows prices for. Include the ones that start a discount. */
+    quantityBreaks: json<number[]>("quantity_breaks").notNull().default([1, 2, 10, 50, 100, 1000]),
     quantityDiscounts: json<QuantityDiscount[]>("quantity_discounts").notNull().default([]),
     productionDays: integer("production_days").notNull(),
     quoteValidDays: integer("quote_valid_days").notNull().default(30),

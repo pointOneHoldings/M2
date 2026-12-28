@@ -2,14 +2,13 @@ import "server-only";
 import { and, asc, count, eq } from "drizzle-orm";
 import { cache } from "react";
 import { z } from "zod";
+import type { QuotedConfiguration } from "@/contracts/configuration";
 import type { SavedQuote } from "@/contracts/pricing";
 import { cartItems, carts, db, files, parts, quotes, shippingRates, type Queryable } from "@/db";
-import { getActiveRateCard } from "@/features/pricing";
+import { describeConfiguration, getActiveRateCard } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
-import { describeConfigurations } from "./catalog";
-import { shippedPart, shippingOptions, type ShippingOption } from "./shipping";
+import { shippingOptions, type ShippingOption } from "./shipping";
 
-/** The cost breakdown is left out on purpose: it must not reach the browser. */
 const quoteColumns = {
   id: quotes.id,
   partId: quotes.partId,
@@ -18,6 +17,8 @@ const quoteColumns = {
   unitPriceCents: quotes.unitPriceCents,
   totalCents: quotes.totalCents,
   productionDays: quotes.productionDays,
+  unitWeightLb: quotes.unitWeightLb,
+  unitSizeIn: quotes.unitSizeIn,
   expiresAt: quotes.expiresAt,
 };
 
@@ -54,6 +55,7 @@ async function loadLines(ownerId: string, tx: Queryable) {
     .select({
       itemId: cartItems.id,
       quote: quoteColumns,
+      analysis: quotes.analysis,
       source: quotes.source,
       quotedAt: quotes.createdAt,
       part: parts,
@@ -66,29 +68,27 @@ async function loadLines(ownerId: string, tx: Queryable) {
     .leftJoin(files, eq(files.id, parts.svgFileId))
     .where(isActiveCartOf(ownerId))
     .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
-  const described = await describeConfigurations(
-    rows.map((row) => row.quote.configuration),
-    tx,
-  );
   const now = new Date();
-  return rows.map(({ part, quotedAt, ...row }, i) => {
-    // Correcting a file's units measures it again, which can make the quoted price wrong.
-    const measured = part.status === "ready" && part.analysis && part.analyzedAt;
-    const problem: "expired" | "part_changed" | null =
-      !measured || measured > quotedAt
-        ? "part_changed"
-        : row.quote.expiresAt < now
-          ? "expired"
-          : null;
-    return {
-      ...row,
-      partName: part.name,
-      analysis: part.analysis,
-      description: described[i].description,
-      stock: described[i].stock,
-      problem,
-    };
-  });
+  return Promise.all(
+    rows.map(async ({ part, quotedAt, ...row }) => {
+      // Correcting a file's units measures it again, so the price is for the wrong size.
+      const measured = part.status === "ready" && part.analyzedAt;
+      const problem: "expired" | "part_changed" | null =
+        !measured || measured > quotedAt
+          ? "part_changed"
+          : row.quote.expiresAt < now
+            ? "expired"
+            : null;
+      const description = await describe(row.quote.configuration);
+      return { ...row, partName: part.name, description, problem };
+    }),
+  );
+}
+
+async function describe(configuration: QuotedConfiguration) {
+  if (configuration.process === "custom") return configuration.description;
+  const { material, services } = await describeConfiguration(configuration);
+  return [material, ...services].join(" · ");
 }
 
 export type Cart = {
@@ -116,9 +116,7 @@ export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Ca
   const subtotalCents = lines.reduce((total, line) => total + line.quote.totalCents, 0);
   const minOrderCents = card?.minOrderCents ?? 0;
   const shipping = shippingOptions(
-    lines.flatMap(({ analysis, stock, quote }) =>
-      analysis ? [shippedPart(analysis, stock, quote.quantity)] : [],
-    ),
+    lines.map((line) => line.quote),
     rates,
   );
   return {

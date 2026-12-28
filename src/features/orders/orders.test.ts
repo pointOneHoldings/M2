@@ -21,7 +21,7 @@ vi.mock("./stripe", async (original) => ({ ...(await original()), stripe: vi.fn(
 const ownerId = "owner";
 const mail = vi.mocked(sendEmail);
 const sentTo = (to: string) => mail.mock.calls.map(([email]) => email).filter((e) => e.to === to);
-const toShop = () => sentTo("jobs@machinetop.example");
+const toShop = () => sentTo("shop@example.com");
 const toCustomer = () => sentTo("buyer@example.com");
 
 beforeAll(async () => {
@@ -101,7 +101,7 @@ test("an order keeps its own copy, and the cart empties only of what was paid fo
   expect(item).toMatchObject({ partName: "plate", analysis: flatAnalysis, quantity: 10 });
 });
 
-test("the customer and MachineTop are each told once, however often Stripe calls", async () => {
+test("the customer and the shop are each told once, however often Stripe calls", async () => {
   const { order } = await newOrder();
   const twice = event("checkout.session.completed", paidSession(order));
   await Promise.all([handleStripeEvent(twice), handleStripeEvent(twice), pay(order)]);
@@ -182,7 +182,7 @@ test("sessions that aren't ours or aren't paid change nothing", async () => {
 test("a failed job email leaves the order ready to send again", async () => {
   const { order } = await newOrder();
   mail.mockImplementation(async ({ to }: Email) => {
-    if (to.includes("machinetop")) throw new Error("mail is down");
+    if (to.includes("shop@")) throw new Error("mail is down");
   });
   await pay(order);
   expect((await reload(order.id)).status).toBe("paid");
@@ -254,7 +254,7 @@ test("only the owner and the emailed link open an order, without our notes", asy
   expect(await getOrder("not-an-id", null, order.accessToken)).toBeNull();
   const found = (await getOrder(order.id, null, order.accessToken))!;
   expect(found.isOwner).toBe(false);
-  expect(JSON.stringify(found.events)).not.toContain("machinetop");
+  expect(JSON.stringify(found.events)).not.toContain("shop@");
   const all = await db().select().from(orderEvents).where(eq(orderEvents.orderId, order.id));
   expect(all.length).toBeGreaterThan(found.events.length);
 });

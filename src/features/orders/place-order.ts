@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { addressSchema } from "@/contracts/address";
 import { db, orderEvents, orderItems, orders } from "@/db";
-import { getCart } from "@/features/cart/queries";
+import { getCart } from "@/features/cart";
 import { US_STATES } from "./us-states";
 
 export const checkoutSchema = z.object({
@@ -56,7 +56,7 @@ export async function placeOrder(
         partName,
         description,
         configuration: quote.configuration,
-        analysis: analysis!, // A cart with an unmeasured part is blocked above.
+        analysis,
         quantity: quote.quantity,
         unitPriceCents: quote.unitPriceCents,
         totalCents: quote.totalCents,

@@ -47,13 +47,13 @@ test("a guest orders a part, and an admin sees it through to delivery", async ({
   await expect(page.getByRole("link", { name: "Cart", exact: true })).toBeVisible();
   const orderId = new URL(page.url()).pathname.split("/").pop()!;
 
-  // MachineTop opens the job without an account, and sees no prices.
-  const machineTop = await (await browser.newContext()).newPage();
-  const job = await latestEmail("jobs@machinetop.example", new RegExp("Job \\d+ is ready"));
-  await machineTop.goto(job.match(/http\S+\/jobs\/\S+/)![0]);
-  await expect(machineTop.getByRole("link", { name: "Download Base plate.dxf" })).toBeVisible();
-  await expect(machineTop.getByText("Mild steel A36, 1/4 in · Deburring")).toBeVisible();
-  await expect(machineTop.getByRole("main")).not.toContainText("$");
+  // The shop opens the job without an account, and sees no prices.
+  const shop = await (await browser.newContext()).newPage();
+  const job = await latestEmail("shop@example.com", new RegExp("Job \\d+ is ready"));
+  await shop.goto(job.match(/http\S+\/jobs\/\S+/)![0]);
+  await expect(shop.getByRole("link", { name: "Download Base plate.dxf" })).toBeVisible();
+  await expect(shop.getByText("Mild steel A36, 1/4 in · Deburring")).toBeVisible();
+  await expect(shop.getByRole("main")).not.toContainText("$");
 
   const adminPage = await (await browser.newContext()).newPage();
   const adminEmail = `admin-${Date.now()}@example.com`;
@@ -71,10 +71,10 @@ test("a guest orders a part, and an admin sees it through to delivery", async ({
 
   // The link in the email works in any browser. The bare address doesn't.
   const shipped = await latestEmail(email, /has shipped/);
-  expect((await machineTop.goto(`/orders/${orderId}`))?.status()).toBe(404);
-  await machineTop.goto(shipped.match(/http\S+token=\S+/)![0]);
-  await expect(machineTop.getByRole("link", { name: "1Z999" })).toBeVisible();
-  await expect(machineTop.getByRole("button", { name: "Order again" })).toHaveCount(0);
+  expect((await shop.goto(`/orders/${orderId}`))?.status()).toBe(404);
+  await shop.goto(shipped.match(/http\S+token=\S+/)![0]);
+  await expect(shop.getByRole("link", { name: "1Z999" })).toBeVisible();
+  await expect(shop.getByRole("button", { name: "Order again" })).toHaveCount(0);
 
   await page.reload();
   await page.getByRole("button", { name: "Order again" }).click();

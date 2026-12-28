@@ -15,6 +15,8 @@ import {
   verification,
 } from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { partAnalysisSchema } from "@/contracts/cad";
+import flatSample from "../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { grantAdmin } from "./admins";
 import { auth } from "./auth";
 
@@ -65,6 +67,9 @@ async function addToCart(ownerId: string, name: string) {
       partId: part.id,
       rateCardId: card.id,
       configuration: { process: "sheet", sheetStockId: stock.id, bends: null, services: [] },
+      analysis: partAnalysisSchema.parse(flatSample.analysis),
+      unitWeightLb: 6.8,
+      unitSizeIn: [12, 8, 0.25],
       quantity: 2,
       unitPriceCents: 500,
       totalCents: 1000,

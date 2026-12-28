@@ -108,7 +108,10 @@ test("a custom quote goes in the cart for its owner, at its own quantity", async
       .values({
         partId,
         source: "custom",
-        configuration,
+        configuration: { process: "custom", description: "Titanium, polished" },
+        analysis: flatAnalysis,
+        unitWeightLb: 3,
+        unitSizeIn: [12, 8, 0.25],
         quantity: 5,
         unitPriceCents: 2000,
         totalCents: 10_000,
@@ -126,6 +129,7 @@ test("a custom quote goes in the cart for its owner, at its own quantity", async
   expect(await addCustomQuote(ownerId, quoteId)).toEqual({ ok: true });
   const cart = await getCart(ownerId);
   expect(cart).toMatchObject({ subtotalCents: 10_000, productionDays: 9 });
+  expect(cart.lines[0].description).toBe("Titanium, polished");
   expect((await repriceItem(ownerId, cart.lines[0].itemId, 50)).ok).toBe(false);
 });
 

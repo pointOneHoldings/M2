@@ -1,8 +1,8 @@
 /**
- * Handing work to MachineTop.
+ * Handing work to the shop.
  *
- * MachineTop gets an email with a link to a job sheet: what to make, the CAD files and where to
- * ship it. It never shows what the customer paid. How MachineTop wants to receive work isn't
+ * The shop gets an email with a link to a job sheet: what to make, the CAD files and where to
+ * ship it. It never shows what the customer paid. How the shop wants to receive work isn't
  * agreed yet, so this file is the only one to change when it is.
  */
 import "server-only";
@@ -23,7 +23,7 @@ export async function sendJob(
   orderId: string,
   { again = false, actorId }: { again?: boolean; actorId?: string } = {},
 ): Promise<SendResult> {
-  const to = env().MACHINETOP_EMAIL;
+  const to = env().SHOP_EMAIL;
   if (!to) return "no_address";
   try {
     return await db().transaction(async (tx) => {
@@ -67,7 +67,7 @@ export async function sendJob(
   }
 }
 
-/** Tells MachineTop to stop, if it has the job. Never throws. */
+/** Tells the shop to stop, if it has the job. Never throws. */
 export async function cancelJob(orderId: string) {
   const [job] = await db()
     .select({ sentTo: productionJobs.sentTo, number: orders.number })
@@ -95,7 +95,7 @@ const isOpenJob = (accessToken: string) =>
     inArray(orders.status, ["paid", "in_production", "shipped", "delivered"]),
   );
 
-/** No prices and no customer email: MachineTop doesn't need them. */
+/** No prices and no customer email: the shop doesn't need them. */
 export async function getJob(accessToken: string) {
   const [job] = await db()
     .select({

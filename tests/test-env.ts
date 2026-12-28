@@ -14,5 +14,5 @@ export const testEnv = {
   EMAIL_DRIVER: "log",
   EMAIL_FROM: "test@example.com",
   PAYMENT_DRIVER: "local",
-  MACHINETOP_EMAIL: "jobs@machinetop.example",
+  SHOP_EMAIL: "shop@example.com",
 };

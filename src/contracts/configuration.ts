@@ -31,6 +31,14 @@ export const tubeConfigurationSchema = z.object({
   services: z.array(selectedServiceSchema),
 });
 
+/** What a person quoted, for a part the store can't price. Only admins create these. */
+export const customConfigurationSchema = z.object({
+  process: z.literal("custom"),
+  /** What we agreed to make, for the customer and the shop: material, thickness, finish. */
+  description: z.string().trim().min(1).max(1000),
+});
+
+/** What a customer can choose in the configurator. */
 export const partConfigurationSchema = z.discriminatedUnion("process", [
   sheetConfigurationSchema,
   tubeConfigurationSchema,
@@ -38,5 +46,13 @@ export const partConfigurationSchema = z.discriminatedUnion("process", [
 
 export const quantitySchema = z.number().int().min(1).max(100_000);
 
+/** What a quote or order can hold: the customer's choices, or a custom description. */
+export const quotedConfigurationSchema = z.discriminatedUnion("process", [
+  sheetConfigurationSchema,
+  tubeConfigurationSchema,
+  customConfigurationSchema,
+]);
+
+export type QuotedConfiguration = z.infer<typeof quotedConfigurationSchema>;
 export type PartConfiguration = z.infer<typeof partConfigurationSchema>;
 export type SelectedService = z.infer<typeof selectedServiceSchema>;

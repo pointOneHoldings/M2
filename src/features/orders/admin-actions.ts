@@ -28,7 +28,7 @@ async function run(
 export const approveOrder = async (orderId: string) =>
   run(orderId, async (id, adminId) => ((await approve(id, adminId)) ? null : CHANGED));
 
-export const sendToMachineTop = async (orderId: string, again: boolean) =>
+export const sendToShop = async (orderId: string, again: boolean) =>
   run(orderId, async (id, actorId) => {
     const result = await sendJob(id, { again: again === true, actorId });
     switch (result) {
@@ -37,7 +37,7 @@ export const sendToMachineTop = async (orderId: string, again: boolean) =>
       case "failed":
         return "The email couldn't be sent. Try again, or pass the job sheet on yourself.";
       case "no_address":
-        return "MACHINETOP_EMAIL isn't set, so pass the job sheet on yourself.";
+        return "SHOP_EMAIL isn't set, so pass the job sheet on yourself.";
       case "wrong_status":
         return CHANGED;
     }

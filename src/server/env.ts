@@ -25,7 +25,7 @@ const schema = z
     STRIPE_SECRET_KEY: optional,
     STRIPE_WEBHOOK_SECRET: optional,
     STRIPE_TAX: optional.pipe(z.enum(["on", "off"]).optional()),
-    MACHINETOP_EMAIL: optional.pipe(z.email().optional()),
+    SHOP_EMAIL: optional.pipe(z.email().optional()),
     /** Only for trying a production build on your own machine. */
     ALLOW_STAND_INS: z.stringbool().default(false),
   })

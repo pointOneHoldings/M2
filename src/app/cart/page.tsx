@@ -4,7 +4,7 @@ import Link from "next/link";
 import { buttonClass, Card } from "@/components/ui";
 import { CartLine } from "@/features/cart/cart-line";
 import { GUEST_COOKIE } from "@/features/cart/guest-choice";
-import { getCart, type Cart } from "@/features/cart/queries";
+import { getCart, type Cart } from "@/features/cart";
 import { SignInChoice } from "@/features/cart/sign-in-choice";
 import { CheckoutForm } from "@/features/orders/checkout-form";
 import { lastDelivery } from "@/features/orders/queries";
@@ -42,7 +42,7 @@ export default async function CartPage() {
       partId: line.quote.partId,
       partName: line.partName,
       description: line.description,
-      sizeIn: line.analysis?.sizeIn ?? [],
+      sizeIn: line.analysis.sizeIn,
       svgUrl: line.svgKey && (await storage().signDownload({ key: line.svgKey })),
       quantity: line.quote.quantity,
       unitPriceCents: line.quote.unitPriceCents,
