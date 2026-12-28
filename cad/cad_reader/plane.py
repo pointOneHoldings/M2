@@ -10,7 +10,6 @@ from shapely.geometry.base import BaseGeometry
 from .result import Analysis, Hole, Line
 
 View = tuple[float, float, float, float]
-POINTED = math.sin(math.radians(20))  # a sharper turn than a curve drawn as segments makes
 FACING = math.cos(math.radians(10))  # two walls this close to parallel form a passage
 
 
@@ -63,12 +62,11 @@ def _classify_hole(ring: Polygon) -> Hole:
 def _narrowest(ring: Polygon, width: float) -> float:
     """Width of the tightest passage in a cutout, such as the slit of a keyhole.
 
-    Look straight across the cutout from the middle of every side, and from every corner that
-    points into it. A corner that points outward isn't a passage, so meeting a wall at a slant
-    doesn't count.
+    A passage has a wall on both sides, so it is narrowest either at a corner that points into the
+    cutout or between two walls that face each other. A corner that points outward isn't one.
     """
     circle = shapely.maximum_inscribed_circle(ring, tolerance=max(width * 1e-4, 1e-6))
-    widest = 2 * float(circle.length)
+    narrowest = 2 * float(circle.length)
     tolerance = width * 1e-4
     outline = shapely.orient_polygons(ring).exterior.simplify(tolerance)
     while len(outline.coords) > 1500:
@@ -79,29 +77,48 @@ def _narrowest(ring: Polygon, width: float) -> float:
     side_length = np.hypot(*side.T)
     heading = side / side_length[:, None]
     inward = np.c_[-heading[:, 1], heading[:, 0]]
+    room = shapely.buffer(Polygon(outline), width * 1e-5, join_style="mitre")
+    shapely.prepare(room)
 
-    before = np.roll(heading, 1, axis=0)
-    turn = before[:, 0] * heading[:, 1] - before[:, 1] * heading[:, 0]
-    pointed = turn < -POINTED
-    looks = np.vstack([inward, (inward + np.roll(inward, 1, axis=0))[pointed]])
-    looks /= np.hypot(*looks.T)[:, None]
-    eyes = np.vstack([start + side / 2, start[pointed]])
+    def look(eyes: np.ndarray, targets: np.ndarray, facing: np.ndarray) -> None:
+        """Keep the shortest line of sight from each eye to the targets it faces."""
+        nonlocal narrowest
+        eyes, targets = np.broadcast_arrays(eyes, targets)
+        distance = np.hypot(*np.moveaxis(targets - eyes, -1, 0))
+        near = facing & (distance > width * 1e-6) & (distance < narrowest)
+        sights = shapely.linestrings(np.stack([eyes[near], targets[near]], 1))
+        distance = distance[near][shapely.covers(room, sights)]
+        narrowest = min(narrowest, float(distance.min(initial=np.inf)))
 
-    narrowest = widest
-    for i, (eye, look) in enumerate(zip(eyes, looks, strict=True)):
-        # Where the line of sight meets each side: how far along the look, and along the side.
-        across = look[0] * side[:, 1] - look[1] * side[:, 0]
-        offset = start - eye
+    # Corners pointing into the cutout, and the directions to the outline on either side of them.
+    before = -np.roll(heading, 1, axis=0)
+    pointed = np.flatnonzero(before[:, 0] * heading[:, 1] - before[:, 1] * heading[:, 0] > 0)
+    corners = start[pointed][:, None]
+
+    def ahead(gap: np.ndarray, index: np.ndarray) -> np.ndarray:
+        """Whether moving along the outline from these corners only makes the gap wider."""
+        limit = 1e-6 * np.hypot(*np.moveaxis(gap, -1, 0))
+        return ((gap * before[index]).sum(-1) <= limit) & ((gap * heading[index]).sum(-1) <= limit)
+
+    # From each corner square to every side, and to every other corner.
+    along = ((corners - start) * heading).sum(-1)
+    feet = start + along[..., None] * heading
+    gap = feet - corners
+    reaches = (along >= 0) & (along <= side_length) & ((gap * inward).sum(-1) < 0)
+    look(corners, feet, reaches & ahead(gap, pointed[:, None]))
+    others = start[pointed][None]
+    gap = others - corners
+    look(corners, others, ahead(gap, pointed[:, None]) & ahead(-gap, pointed[None]))
+
+    # From each side straight across, for a slit that tapers to a blunt end.
+    across = inward @ inward.T
+    for part in (0, 0.5, 1):
+        eyes = (start + part * side)[:, None]
         with np.errstate(divide="ignore", invalid="ignore"):
-            distance = (offset[:, 0] * side[:, 1] - offset[:, 1] * side[:, 0]) / across
-            along = (offset[:, 0] * look[1] - offset[:, 1] * look[0]) / across
-        met = (distance > width * 1e-6) & (along >= 0) & (along <= 1)
-        if not met.any():
-            continue
-        nearest = np.where(met, distance, np.inf).argmin()
-        from_corner = i >= len(start)
-        if from_corner or look @ inward[nearest] < -FACING:
-            narrowest = min(narrowest, float(distance[nearest]))
+            distance = ((start - eyes) * inward).sum(-1) / across
+        feet = eyes + np.where(across < 0, distance, 0)[..., None] * inward[:, None]
+        along = ((feet - start) * heading).sum(-1)
+        look(eyes, feet, (across < -FACING) & (along >= 0) & (along <= side_length))
     return narrowest
 
 

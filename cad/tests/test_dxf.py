@@ -225,6 +225,9 @@ def test_hidden_block_is_left_out(read_dxf):
         ("ETCH", "unsupported"),
         ("LaserEtch", "unsupported"),
         ("LASER_MARK", "unsupported"),
+        ("LaserMarking", "unsupported"),
+        ("Markup", "flat"),
+        ("Remarks", "flat"),
         ("BEND", "unsupported"),
         ("SheetBend", "unsupported"),
     ],
@@ -278,6 +281,12 @@ disc = Point(0, 0).buffer(1, 64)
         # Slits barely longer than the opening they leave.
         (affinity.scale(disc, 0.5, 0.5) | shapely.box(0, -0.01, 1.1, 0.01), 0.02),
         (shapely.box(0, 0, 3, 2) | shapely.box(3, 1, 4, 1.03), 0.03),
+        (disc | affinity.translate(disc, 1.99, 0), 0.1997),  # figure eight
+        (shapely.box(0, 0, 4, 2) - Polygon([(1.9, 0), (2.1, 0), (2, 1.97)]), 0.03),  # needle
+        (shapely.box(0, 0, 9, 5) | shapely.box(0, 0, 20, 0.1) | shapely.box(10, -5, 20, 0.1), 0.1),
+        (shapely.box(0, 0, 3, 3) | shapely.box(2.4, 2.2, 6, 6), 1.0),  # overlap at the corners
+        # A slit that tapers from 0.1 to a blunt 0.02 end.
+        (shapely.box(-2, -1, 0, 1) | Polygon([(0, -0.05), (0, 0.05), (2, 0.01), (2, -0.01)]), 0.02),
     ],
 )
 def test_narrowest_width(cutout, narrowest):
@@ -443,6 +452,57 @@ def test_hidden_bend_lines(read_dxf):
 
     part = read_dxf(draw, setup=lambda d: d.layers.add("BEND").off())
     assert blocking(part) == ["unsupported_bend"]
+
+    def noted(space):
+        draw(space)
+        space.add_text("UP 90", dxfattribs={"layer": "Bend Notes"})
+
+    assert read_dxf(noted, setup=lambda d: d.layers.add("Bend Notes").off())["kind"] == "bent"
+
+
+def test_bend_marks_are_bend_lines(read_dxf):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_line((0, 2), (5, 2), dxfattribs={"layer": "Bend Marks"})
+        space.add_line((1, 1), (2, 1), dxfattribs={"layer": "Center Mark (ANSI)"})
+
+    assert read_dxf(draw)["kind"] == "bent"
+
+
+def test_dash_dot_dot_bend(read_dxf):
+    def draw(space):
+        lines(space, [(0, 0), (10, 0), (10, 4), (0, 4)])
+        x = 0
+        while x < 9.5:
+            for length in (0.5, 0.02, 0.02):
+                space.add_line((x, 2), (x + length, 2), dxfattribs={"layer": "BEND"})
+                x += length + 0.25
+
+    assert read_dxf(draw)["bends"][0]["lengthIn"] > 9.5
+
+
+def test_filled_shapes(read_dxf):
+    def solid(space):
+        lines(space, SQUARE)
+        space.add_solid([(1, 1), (2, 1), (1, 2), (2, 2)])
+
+    def logo(space):
+        lines(space, SQUARE)
+        hatch = space.add_hatch(dxfattribs={"layer": "ETCH"})
+        hatch.paths.add_polyline_path([(1, 1), (2, 1), (2, 2)])
+
+    assert blocking(read_dxf(solid)) == ["ignored_entities"]
+    assert blocking(read_dxf(logo)) == ["other"]
+
+
+def test_border_with_hidden_notes(read_dxf):
+    def draw(space):
+        lines(space, FRAME)
+        lines(space, SQUARE)
+        space.add_text("SCALE 1:1", dxfattribs={"layer": "NOTES"})
+
+    part = read_dxf(draw, setup=lambda d: d.layers.add("NOTES").off())
+    assert blocking(part) == ["multiple_parts"]
 
 
 @pytest.mark.parametrize("layer", ["0", "Centerline"])

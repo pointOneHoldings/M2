@@ -46,17 +46,20 @@ BEND_LAYER = _layer_words("bend", "fold")
 # Construction geometry those programs export next to the outline. It is never cut.
 HELPER_LAYER = re.compile(
     r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
-    r"|^tangent([_ -]?lines?)?$|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
+    r"|^(tangent([_ -]?lines?)?|defpoints|dimensions?|annotations?|center[_ -]?(lines?|marks?))"
+    r"( \(\w+\))?$",  # Inventor adds the drawing standard: "Centerline (ANSI)"
     re.I,
 )
-MARK_LAYER = _layer_words("etch", "engrav", "scribe", "mark")
+MARK_LAYER = _layer_words("etch", "engrav", "scribe")
+# "Mark" and "Marking", but not "Markup" or the "Bend marks" that place a bend.
+MARKING_LAYER = re.compile(r"((?<![A-Za-z])(?i:mark)|(?<=[a-z])Mark)(?i:s|ings?)?(?![A-Za-z])")
 
 TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 HARMLESS = {
     "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "LEADER", "MULTILEADER", "MLEADER",
     "TOLERANCE", "POINT", "VIEWPORT", "XLINE", "RAY", "ACAD_TABLE", "WIPEOUT",
 }  # fmt: skip
-FILLED = {"HATCH", "MPOLYGON", "SOLID", "TRACE"}
+FILLED = {"HATCH", "MPOLYGON"}
 CURVES = {"LINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE", "LWPOLYLINE", "POLYLINE"}
 
 PLAIN_NAMES = {
@@ -68,6 +71,8 @@ PLAIN_NAMES = {
     "3DFACE": "3D faces",
     "MLINE": "multilines",
     "INSERT": "a block we can't open",
+    "SOLID": "filled shapes",
+    "TRACE": "filled shapes",
 }
 
 # $INSUNITS codes: the closest unit the contract has a name for, and its exact size in inches.
@@ -212,7 +217,7 @@ def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
 
 
 def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Curve], bool]:
-    """Every line to cut or bend, and whether the drawing also has notes or text."""
+    """Every line to cut or bend, and whether the drawing also has anything else."""
     layers = {layer.dxf.name.lower(): layer for layer in document.layers}
 
     def hidden(entity: DXFEntity, layer: str) -> bool:
@@ -232,19 +237,19 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Cu
         kind = entity.dxftype()
         helper = bool(HELPER_LAYER.search(layer))
         if hidden(entity, layer):
-            if BEND_LAYER.search(layer) and not helper:
+            if BEND_LAYER.search(layer) and not helper and kind in CURVES | {"INSERT"}:
                 raise Unsupported(
                     "unsupported_bend",
                     "This drawing has bend lines on a hidden layer. "
                     "Show the layer if the part is bent, or delete it if the part is flat.",
                 )
             unseen += 1
-        elif kind in FILLED or (helper and _is_shape(entity)):
-            shapes += 1
-        elif helper:
+        elif helper and not _is_shape(entity):
             notes += 1
-        elif MARK_LAYER.search(layer):
+        elif _is_engraving(layer):
             raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
+        elif helper or kind in FILLED:
+            shapes += 1
         elif kind in TEXT:
             text += 1
         elif kind in HARMLESS:
@@ -292,12 +297,18 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Cu
     curves = [c for c in curves if c.length > 0]
     if not curves:
         raise Unsupported("no_cut_geometry", "This drawing has no lines to cut.")
-    return curves, bool(notes or text)
+    return curves, bool(notes or text or unseen or shapes)
+
+
+def _is_engraving(layer: str) -> bool:
+    if MARK_LAYER.search(layer):
+        return True
+    return bool(MARKING_LAYER.search(layer)) and not BEND_LAYER.search(layer)
 
 
 def _is_shape(entity: DXFEntity) -> bool:
     """Whether one entity is a closed outline by itself, so it could be a cutout."""
-    if entity.dxftype() in ("CIRCLE", "ELLIPSE"):
+    if entity.dxftype() in FILLED | {"CIRCLE", "ELLIPSE", "SOLID", "TRACE"}:
         return True
     return entity.dxftype() in CURVES and bool(
         getattr(entity, "is_closed", False) or getattr(entity, "closed", False)
@@ -643,12 +654,13 @@ def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
 
 def _join_dashes(spans: list[list[float]]) -> list[list[float]]:
     """Join the dashes of one bend, but not two tabs that happen to bend on the same line."""
-    joined, last = [spans[0]], spans[0][1] - spans[0][0]
+    # A gap in a dashed line is shorter than its longest dash. Two dots can be further apart than
+    # they are long.
+    longest = max(high - low for low, high in spans)
+    joined = [spans[0]]
     for low, high in spans[1:]:
-        # A gap in a dashed line is shorter than its dashes. Dash-dot lines have short ones too.
-        if low - joined[-1][1] <= max(last, high - low):
+        if low - joined[-1][1] <= longest:
             joined[-1][1] = max(joined[-1][1], high)
         else:
             joined.append([low, high])
-        last = high - low
     return joined

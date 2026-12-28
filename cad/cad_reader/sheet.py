@@ -90,13 +90,13 @@ def recognize(solid: Solid) -> Sheet:
         return bent
     if bent is None:
         # Seen from its narrow side, a bent strip is a valid flat shape. Don't price it as thick
-        # plate just because its bends can't be measured. A strip has no holes from that side.
-        if flat.pattern.interiors:
-            return flat
+        # plate just because its bends can't be measured. With a hole from that side it is a frame,
+        # unless its bars are so thin that it must be a strip bent into a ring.
+        limit = flat.thickness / (3 if flat.pattern.interiors else 1)
         for thickness, error in nearly:
-            if thickness < flat.thickness:
+            if thickness < limit:
                 raise error
-        if _sharp_bend(planes, flat.thickness):
+        if _sharp_bend(planes, limit):
             raise Unsupported("unsupported_bend", SHARP_BEND)
         return flat
     # A narrow bent strip is also a valid flat shape seen from its side, cut from thicker plate.

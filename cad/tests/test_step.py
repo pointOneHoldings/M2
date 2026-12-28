@@ -343,6 +343,15 @@ def test_flat_frame_with_narrow_arms(read_step):
     assert (part["kind"], part["thicknessIn"]) == ("flat", 0.5)
 
 
+def test_strip_bent_into_a_ring_is_not_thick_plate(read_step):
+    """Seen from its side it is a flat frame, but one with bars far thinner than the plate."""
+    ring = cut(
+        turn(rounded_bar(4, 4, 1.5, 0.5), (0, 1, 0), -90),
+        turn(rounded_bar(3.75, 3.75, 9, 0.375, (-1, 0.125, 0.125)), (0, 1, 0), -90),
+    )
+    assert read_step(ring)["kind"] != "flat"
+
+
 def test_suspicious_size(read_step):
     assert codes(read_step(box(0.08, 0.04, 0.002))) == ["scale_suspicious"]
     assert codes(read_step(rect_tube(2, 2, 300, 0.12))) == ["scale_suspicious"]
