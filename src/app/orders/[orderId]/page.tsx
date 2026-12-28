@@ -66,7 +66,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </ol>
       )}
 
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
           {shipments.length > 0 && (
             <Card>

@@ -28,7 +28,7 @@ export function OrderItems({ items }: { items: OrderDetails["items"] }) {
         <li key={item.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
           <PartPicture url={item.svgUrl} name={item.partName} />
           <div className="min-w-0 flex-1 text-sm">
-            <p className="truncate text-base font-medium">{item.partName}</p>
+            <p className="text-base font-medium">{item.partName}</p>
             <p className="whitespace-pre-line text-muted">{item.description}</p>
             <p className="tabular-nums">
               {item.quantity.toLocaleString("en-US")} at {formatCents(item.unitPriceCents)}

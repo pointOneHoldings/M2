@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { requireAdmin } from "@/server/session";
 import {
   approveOrder as approve,
+  lockOrder,
   markDelivered,
   removeShipment,
   sendJobAgain,
@@ -42,7 +43,10 @@ export const sendToShop = async (orderId: string) =>
 
 export const sendEmailsAgain = async (orderId: string) =>
   run(orderId, async (id) => {
-    await retryEmails(db(), id);
+    await db().transaction(async (tx) => {
+      await lockOrder(tx, id, []); // So it can't meet a refund halfway.
+      await retryEmails(tx, id);
+    });
     return null;
   });
 

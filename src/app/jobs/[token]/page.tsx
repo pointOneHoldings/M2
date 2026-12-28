@@ -118,10 +118,10 @@ async function JobItem({
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">
+        <h2 className="font-semibold wrap-anywhere">
           {number}. {item.partName}
         </h2>
-        <a href={fileUrl} className="text-sm text-accent underline">
+        <a href={fileUrl} className="text-sm wrap-anywhere text-accent underline">
           Download {item.fileName}
         </a>
       </div>
@@ -129,7 +129,7 @@ async function JobItem({
         {facts.map(([name, value]) => (
           <div key={name} className="contents">
             <dt className="text-muted">{name}</dt>
-            <dd className="whitespace-pre-line">{value}</dd>
+            <dd className="wrap-anywhere whitespace-pre-line">{value}</dd>
           </div>
         ))}
       </dl>

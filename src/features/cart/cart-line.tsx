@@ -46,7 +46,7 @@ export function CartLine({ line }: { line: CartLineView }) {
           </h2>
           <p className="font-medium tabular-nums">{formatCents(line.totalCents)}</p>
         </div>
-        <p className="text-sm whitespace-pre-line text-muted">{line.description}</p>
+        <p className="text-sm wrap-anywhere whitespace-pre-line text-muted">{line.description}</p>
         <p className="text-sm text-muted">{formatSize(line.sizeIn)}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-sm">
           {isCustom ? (
@@ -82,7 +82,7 @@ export function CartLine({ line }: { line: CartLineView }) {
             {!isCustom && (
               <Link
                 href={`/parts/${line.partId}?quantity=${quantity}&item=${itemId}`}
-                className="text-accent underline"
+                className="-my-2 py-2 text-accent underline"
                 aria-label={`Edit ${partName}`}
               >
                 Edit
@@ -90,7 +90,7 @@ export function CartLine({ line }: { line: CartLineView }) {
             )}
             <button
               type="button"
-              className="text-accent underline"
+              className="-my-2 py-2 text-accent underline"
               aria-label={`Remove ${partName}`}
               onClick={() => startTransition(() => removeFromCart(itemId))}
             >
