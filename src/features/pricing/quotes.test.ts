@@ -2,7 +2,17 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { partAnalysisSchema } from "@/contracts/cad";
 import type { PartConfiguration } from "@/contracts/configuration";
-import { db, files, parts, quoteCosts, quotes, rateCards, sheetRates, sheetStock, user } from "@/db";
+import {
+  db,
+  files,
+  parts,
+  quoteCosts,
+  quotes,
+  rateCards,
+  sheetRates,
+  sheetStock,
+  user,
+} from "@/db";
 import { seedCatalog } from "@/db/seed";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { emptyDatabase } from "../../../tests/empty-database";
@@ -36,7 +46,11 @@ beforeAll(async () => {
       .returning();
     return part.id;
   };
-  partId = await addPart({ status: "ready", analysis: partAnalysisSchema.parse(flat.analysis), analyzedAt: measuredAt });
+  partId = await addPart({
+    status: "ready",
+    analysis: partAnalysisSchema.parse(flat.analysis),
+    analyzedAt: measuredAt,
+  });
   unmeasuredId = await addPart({ status: "analyzing" });
   const [stock] = await db().select().from(sheetStock).where(eq(sheetStock.thicknessIn, 0.25));
   configuration = { process: "sheet", sheetStockId: stock.id, bends: null, services: [] };

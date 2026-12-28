@@ -82,8 +82,7 @@ test("change rates, then answer a custom quote", async ({ page, browser }) => {
   await page.getByRole("link", { name: /Odd bracket/ }).click();
   await page.getByLabel("What the price includes").fill("Titanium grade 5, 1/4 in");
   await page.getByLabel("Weight (lb)").fill("2.5");
-  for (const side of ["Length", "Width", "Height"])
-    await page.getByLabel(`${side} (in)`).fill("4");
+  for (const side of ["Length", "Width", "Height"]) await page.getByLabel(`${side} (in)`).fill("4");
   await page.getByLabel("Price for one part").fill("25");
   await page.getByRole("button", { name: "Send price" }).click();
   await expect(page.getByText("$25.00 each, $100.00 for 4?")).toBeVisible();

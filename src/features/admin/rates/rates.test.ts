@@ -91,7 +91,15 @@ test("mistakes are named where they were made", () => {
   expect(withRow({ bendEach: "", bendSetup: "10" })).toHaveProperty([
     `sheets.${id}.values.bendEach`,
   ]);
-  expect(withRow({ bendEach: "", bendSetup: "", maxBendLengthIn: "", maxBendAngleDeg: "", maxBendRadiusIn: "" })).toEqual({});
+  expect(
+    withRow({
+      bendEach: "",
+      bendSetup: "",
+      maxBendLengthIn: "",
+      maxBendAngleDeg: "",
+      maxBendRadiusIn: "",
+    }),
+  ).toEqual({});
 });
 
 test("a discount can't sell below cost", () => {

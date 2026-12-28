@@ -146,6 +146,7 @@ export async function saveQuote(
         productionDays: quotes.productionDays,
         unitWeightLb: quotes.unitWeightLb,
         unitSizeIn: quotes.unitSizeIn,
+        shippingCents: quotes.shippingCents,
         expiresAt: quotes.expiresAt,
       });
     await tx.insert(quoteCosts).values({ quoteId: quote.id, breakdown: result.breakdown });

@@ -1,6 +1,6 @@
 {
-  "id": "0af8b23e-ea99-4d4d-8b5f-cc84da6a7d56",
-  "prevId": "c5c6b50e-f92c-4b48-870d-018166f1a727",
+  "id": "fc06c1e5-b69e-44f0-bf49-d3e0dc328738",
+  "prevId": "9f8056b8-4e16-4da9-9449-339bd85ced3b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2214,7 +2214,7 @@
           "name": "analysis",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "quantity": {
           "name": "quantity",
@@ -2613,7 +2613,7 @@
           "name": "analysis",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "quantity": {
           "name": "quantity",
@@ -2743,6 +2743,10 @@
         "quotes_rate_card": {
           "name": "quotes_rate_card",
           "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"rate_card_id\" is not null"
+        },
+        "quotes_analysis": {
+          "name": "quotes_analysis",
+          "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"analysis\" is not null"
         },
         "quotes_custom_source": {
           "name": "quotes_custom_source",
