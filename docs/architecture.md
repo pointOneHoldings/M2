@@ -87,12 +87,16 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 
 ## Orders
 
-- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. A part over every method's limits goes to a custom quote.
+- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. Each part counts at its real or its size-based weight, whichever is more, and boxes are filled up to the weight limit. An order that doesn't fit gets a freight message instead of checkout.
 - **Minimum order:** checkout stays closed until the subtotal reaches `minOrderCents`, and the cart says how much is missing.
 - **Review** comes after payment. An order at or above `reviewOrderCents` becomes `in_review` instead of `paid`, and an admin releases or refunds it.
 
 Once an order is paid, remove its quotes from its owner's active cart, matching on `quote_id`. There is no link from order to cart, because signing in can merge a guest's cart into another.
 
 An order copies the part's name, configuration and measurements into `order_items`. `order_events` is its history, and rows marked `visible_to_customer` make up the customer's status page. `orders.access_token` lets a guest open that page from an email, so treat it as a password.
+
+The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money and what follows it, `stripe.ts` the calls to Stripe, and `jobs.ts` the hand-off to the shop.
+
+Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`. If either email fails, the admin's order page says so.
 
 Stripe can send an event twice. Insert its id into `stripe_events` first, in the same transaction as the work, and stop if it's already there.
