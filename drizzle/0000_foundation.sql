@@ -4,7 +4,7 @@ CREATE TYPE "public"."tube_profile" AS ENUM('round', 'square', 'rect');--> state
 CREATE TYPE "public"."cad_format" AS ENUM('dxf', 'step');--> statement-breakpoint
 CREATE TYPE "public"."file_purpose" AS ENUM('cad', 'preview_glb', 'preview_svg');--> statement-breakpoint
 CREATE TYPE "public"."part_status" AS ENUM('uploading', 'analyzing', 'ready', 'failed');--> statement-breakpoint
-CREATE TYPE "public"."cart_status" AS ENUM('active', 'saved', 'ordered');--> statement-breakpoint
+CREATE TYPE "public"."cart_status" AS ENUM('active', 'saved');--> statement-breakpoint
 CREATE TYPE "public"."custom_quote_status" AS ENUM('new', 'in_review', 'answered', 'declined');--> statement-breakpoint
 CREATE TYPE "public"."order_status" AS ENUM('pending_payment', 'in_review', 'paid', 'in_production', 'shipped', 'delivered', 'cancelled', 'refunded');--> statement-breakpoint
 CREATE TYPE "public"."quote_source" AS ENUM('instant', 'custom');--> statement-breakpoint
@@ -295,7 +295,6 @@ CREATE TABLE "orders" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"number" integer DEFAULT nextval('order_numbers') NOT NULL,
 	"owner_id" text NOT NULL,
-	"cart_id" uuid,
 	"status" "order_status" DEFAULT 'pending_payment' NOT NULL,
 	"access_token" text DEFAULT replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '') NOT NULL,
 	"contact_email" text NOT NULL,
@@ -384,7 +383,6 @@ ALTER TABLE "order_items" ADD CONSTRAINT "order_items_order_id_orders_id_fk" FOR
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "order_items" ADD CONSTRAINT "order_items_quote_id_quotes_id_fk" FOREIGN KEY ("quote_id") REFERENCES "public"."quotes"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_cart_id_carts_id_fk" FOREIGN KEY ("cart_id") REFERENCES "public"."carts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_part_id_parts_id_fk" FOREIGN KEY ("part_id") REFERENCES "public"."parts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "quotes" ADD CONSTRAINT "quotes_rate_card_id_rate_cards_id_fk" FOREIGN KEY ("rate_card_id") REFERENCES "public"."rate_cards"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "shipments" ADD CONSTRAINT "shipments_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
