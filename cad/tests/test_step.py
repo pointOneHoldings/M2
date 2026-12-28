@@ -10,6 +10,7 @@ from OCP.BRepBuilderAPI import (
 )
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
+from OCP.TCollection import TCollection_AsciiString
 from OCP.TopAbs import TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound
@@ -292,6 +293,8 @@ def test_bends_are_placed_on_the_flat_pattern(read_step):
         (x1, y1), (x2, y2) = bend["line"]
         assert x < min(x1, x2) and max(x1, x2) < x + width
         assert y < min(y1, y2) and max(y1, y2) < y + height
+        # The cutout stays in the middle panel and in the bends beside it.
+        assert bend["flangeIn"] > 1
         # The full bend is drawn, even where a cutout takes some of it away.
         assert ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 == near(4)
 
@@ -310,3 +313,40 @@ def test_too_many_faces(read_step, monkeypatch):
     monkeypatch.setattr(step, "MAX_FACES", 5)
     part = read_step(plate())
     assert blocking(part) == ["other"]
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda: fuse(box(3, 1, 0.125), box(0.125, 1, 2)),
+        lambda: strip([1, (200, 0.2), 1], 1, 0.125),
+    ],
+)
+def test_narrow_bent_strip_is_not_thick_plate(read_step, shape):
+    assert blocking(read_step(shape())) == ["unsupported_bend"]
+
+
+def test_flat_frame_with_narrow_arms(read_step):
+    part = read_step(cut(box(6, 5, 0.25), box(5, 4, 1, (1, 1, -0.5))))
+    assert (part["kind"], part["thicknessIn"]) == ("flat", 0.25)
+
+
+def test_suspicious_size(read_step):
+    assert codes(read_step(box(0.08, 0.04, 0.002))) == ["scale_suspicious"]
+    assert codes(read_step(rect_tube(2, 2, 300, 0.12))) == ["scale_suspicious"]
+    # Even a tiny part keeps the measurements that let its customer correct the units.
+    assert read_step(box(0.08, 0.04, 0.002), "MM")["volumeCuIn"] > 0
+
+
+def test_mixed_units(read_step, monkeypatch):
+    """OpenCascade converts each shape itself, so one correction can't fit them all."""
+
+    def file_units(_, lengths, *others):
+        for name in ("INCH", "millimetre"):
+            lengths.Append(TCollection_AsciiString(name))
+
+    monkeypatch.setattr(step.STEPControl_Reader, "FileUnits", file_units)
+    part = read_step(box(10, 5, 0.5))
+    assert part["sizeIn"] == near([10, 5, 0.5])
+    assert codes(part) == ["units_assumed"]
+    assert blocking(read_step(box(10, 5, 0.5), "INCH", "in")) == ["low_confidence"]

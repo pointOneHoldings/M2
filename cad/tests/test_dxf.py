@@ -1,13 +1,14 @@
 from math import pi
 
 import ezdxf
+import numpy as np
 import pytest
 import shapely
 from ezdxf import units
 from shapely import Point, Polygon, affinity
 
 from cad_reader import dxf
-from cad_reader.plane import classify_holes
+from cad_reader.plane import beside_bends, classify_holes
 from cad_reader.result import Unreadable
 
 from .conftest import blocking, codes, without_markers
@@ -66,8 +67,16 @@ def test_bend_lines(read_dxf):
     assert part["cutLengthIn"] == close(52.854)
     assert [b["line"] for b in part["bends"]] == [[[0, -2], [12, -2]], [[9, 0], [9, -8]]]
     assert without_markers(part)["bends"] == [
-        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 12, "direction": None},
-        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 8, "direction": "down"},
+        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 12, "direction": None}
+        | {
+            "flangeIn": 2,
+            "cutoutDistanceIn": 0.75,
+        },
+        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 8, "direction": "down"}
+        | {
+            "flangeIn": 3,
+            "cutoutDistanceIn": 1.75,
+        },
     ]
 
 
@@ -202,7 +211,9 @@ def test_hidden_block_is_left_out(read_dxf):
 
     part = read_dxf(draw, setup=setup)
     assert part["flatSizeIn"] == close([5, 5])
-    assert codes(part) == ["ignored_entities"]
+    assert [(w["code"], w["severity"]) for w in part["warnings"]] == [
+        ("ignored_entities", "warning")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -244,6 +255,10 @@ def test_unexpected_errors_go_to_custom_quote(read_dxf, monkeypatch):
     assert blocking(read_dxf(plate)) == ["low_confidence"]
 
 
+def box_ring(*corners):
+    return shapely.box(*corners).exterior
+
+
 disc = Point(0, 0).buffer(1, 64)
 
 
@@ -271,3 +286,101 @@ def test_says_where_to_look_in_the_drawing_units(read_dxf):
     gap = [(100, 50), (200, 50), (200, 90), (100, 90), (100, 60)]
     part = read_dxf(lambda s: s.add_lwpolyline(gap), units.MM)
     assert part["warnings"][0]["message"].endswith("Look near X 100, Y 50 mm.")
+
+
+def test_block_on_a_layer_that_is_only_off(read_dxf):
+    """AutoCAD still shows such a block's parts when their own layers are on."""
+
+    def setup(document):
+        document.blocks.new("HOLE").add_circle((2, 2), 0.5, dxfattribs={"layer": "CUT"})
+        document.layers.add("HOLES").off()
+
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_blockref("HOLE", (0, 0), dxfattribs={"layer": "HOLES"})
+
+    assert read_dxf(draw, setup=setup)["cutStarts"] == 2
+
+
+def test_missing_external_reference(read_dxf):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_blockref("HOLES", (0, 0))
+
+    part = read_dxf(draw, setup=lambda document: document.add_xref_def("holes.dwg", "HOLES"))
+    assert blocking(part) == ["ignored_entities"]
+
+
+def test_engraved_text(read_dxf):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_text("SN 123", dxfattribs={"layer": "ETCH"})
+
+    assert blocking(read_dxf(draw)) == ["other"]
+
+
+def test_hole_on_a_layer_that_sounds_like_a_helper(read_dxf):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_circle((2, 2), 0.5, dxfattribs={"layer": "Tangent holes"})
+
+    assert read_dxf(draw)["cutStarts"] == 2
+
+
+def test_large_disc_in_a_border(read_dxf):
+    def draw(space):
+        lines(space, [(0, 0), (20, 0), (20, 16), (0, 16)])
+        space.add_circle((10, 8), 4)
+
+    assert codes(read_dxf(draw)) == ["multiple_parts"]
+
+
+@pytest.mark.parametrize(
+    ("layer", "direction"),
+    [
+        ("BEND_UP", "up"),
+        ("Bend Down", "down"),
+        ("BendUp", "up"),
+        ("IV_BEND", "up"),
+        ("GROUP_BEND", None),
+        ("SUPPORT-BEND", None),
+        ("BEND", None),
+    ],
+)
+def test_bend_direction_comes_from_whole_words(read_dxf, layer, direction):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_line((0, 2), (5, 2), dxfattribs={"layer": layer})
+
+    assert read_dxf(draw)["bends"][0]["direction"] == direction
+
+
+def test_binary_file(tmp_path, check_analysis):
+    document = ezdxf.new(units=units.IN)
+    plate(document.modelspace())
+    path = tmp_path / "part.dxf"
+    document.saveas(path, fmt="bin")
+    assert check_analysis(dxf.read(path))["cutStarts"] == 6
+
+
+def test_suspicious_size(read_dxf):
+    assert codes(read_dxf(plate, units.MM)) == ["scale_suspicious"]
+    assert codes(read_dxf(plate, units.FT)) == []
+    assert codes(read_dxf(plate, units.M)) == ["scale_suspicious"]
+
+
+def test_room_beside_bends():
+    part = Polygon([(0, 0), (10, 0), (10, 4), (6, 4), (5, 3), (0, 3)], [box_ring(7, 1.5, 8, 2.5)])
+    first, second = np.array([[0, 1], [10, 1]]), np.array([[0, 2], [10, 2]])
+    room = beside_bends(part, [first, second])
+    # Down to the edge 1, up to the other bend 1. The window starts 0.5 above.
+    assert room[0] == close((1, 0.5))
+    # The window crosses the second bend. Its shortest flange is over the low part.
+    assert room[1] == close((1, 0))
+    assert beside_bends(Polygon(part.exterior), [second])[0] == (close(1), None)
+
+
+def test_short_spot_in_a_flange():
+    """A notch in the middle of a flange counts, however narrow."""
+    part = shapely.box(0, 0, 10, 5) - shapely.box(4, 2.3, 4.1, 5)
+    assert beside_bends(part, [np.array([[0, 2], [10, 2]])])[0][0] == close(0.3)

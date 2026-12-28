@@ -81,6 +81,47 @@ def _narrowest(ring: Polygon, width: float) -> float:
     return high
 
 
+def beside_bends(part: Polygon, lines: list[np.ndarray]) -> list[tuple[float | None, float | None]]:
+    """The shortest flange and the nearest cutout for each bend, from its centre line.
+
+    A flange runs square from the bend to the part's outer edge or to the next bend.
+    """
+    outline = Polygon(part.exterior.simplify(1e-4))
+    shapely.prepare(outline)
+    reach = 2 * outline.length
+    corners = np.asarray(outline.exterior.coords)
+    cutouts = [Polygon(ring) for ring in part.interiors]
+    bends = [shapely.LineString(line[[0, -1]]) for line in lines]
+    result = []
+    for i, line in enumerate(lines):
+        start, end = np.asarray(line[0]), np.asarray(line[-1])
+        size = float(np.hypot(*(end - start)))
+        along = (end - start) / size
+        square = np.array([-along[1], along[0]])
+        inset = min(0.01, 0.01 * size)
+        # Between two corners the edge is straight, so the shortest flange is next to a corner.
+        ends = np.vstack([corners, *(np.asarray(b.coords) for b in bends)])
+        stops = (ends - start) @ along
+        stops = np.concatenate([[inset, size / 2, size - inset], stops - 1e-5, stops + 1e-5])
+        stops = np.unique(stops[(stops >= inset) & (stops <= size - inset)])
+        feet = start + stops[:, None] * along
+        feet = feet[shapely.contains_xy(outline, feet)]
+        walls = shapely.union_all([outline.exterior, *(b for j, b in enumerate(bends) if j != i)])
+        shortest = None
+        for side in (square, -square):
+            if len(feet) == 0:
+                break
+            rays = shapely.linestrings(np.stack([feet + 1e-7 * side, feet + reach * side], 1))
+            hits = shapely.intersection(rays, walls)
+            gaps = shapely.distance(shapely.points(feet), hits)
+            gap = float(np.nanmin(gaps)) if np.isfinite(gaps).any() else None
+            if gap is not None and (shortest is None or gap < shortest):
+                shortest = gap
+        nearest = min((float(bends[i].distance(c)) for c in cutouts), default=None)
+        result.append((shortest if shortest and shortest > 1e-4 else None, nearest))
+    return result
+
+
 def ring_path(coords: np.ndarray, tolerance: float) -> str:
     line = shapely.LineString(coords).simplify(tolerance)
     points = [f"{x:.4f},{-y:.4f}" for x, y in line.coords]

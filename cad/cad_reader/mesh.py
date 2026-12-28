@@ -9,6 +9,8 @@ import shapely
 from shapely import Polygon
 
 SMOOTH_ANGLE = math.radians(30)
+# Past this many outline points, holes are drawn coarser to keep the file light in a browser.
+MAX_POINTS = 30_000
 
 
 def glb(positions: np.ndarray, normals: np.ndarray, triangles: np.ndarray) -> bytes:
@@ -73,11 +75,17 @@ def extrude(polygon: Polygon, thickness: float) -> bytes:
     center = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
     # Measuring needs finer curves than a screen does.
     # Ring by ring, because simplifying a perforated sheet as a whole takes far longer.
+    rings = [polygon.exterior, *polygon.interiors]
     tolerance = max(x1 - x0, y1 - y0) * 1e-4
-    simpler = Polygon(
-        polygon.exterior.simplify(tolerance), [r.simplify(tolerance) for r in polygon.interiors]
-    )
-    polygon = simpler if simpler.is_valid else polygon
+    for _ in range(6):
+        simpler = [ring.simplify(tolerance) for ring in rings]
+        candidate = Polygon(simpler[0], simpler[1:])
+        if not candidate.is_valid:
+            break
+        polygon = candidate
+        if shapely.get_num_coordinates(polygon) < MAX_POINTS:
+            break
+        tolerance *= 2
     polygon = shapely.orient_polygons(shapely.remove_repeated_points(polygon, 1e-6))
     positions, normals, triangles = [], [], []
     count = 0

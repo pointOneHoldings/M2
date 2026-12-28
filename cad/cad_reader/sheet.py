@@ -16,7 +16,7 @@ import shapely
 from shapely import Polygon
 
 from .mesh import extrude
-from .plane import blank_size, classify_holes, polygon_rings, svg, svg_line
+from .plane import beside_bends, blank_size, classify_holes, polygon_rings, svg, svg_line
 from .result import Analysis, Bend, Unsupported
 from .solid import Edge, Face, Solid, loops, smooth, unit
 
@@ -35,6 +35,11 @@ Map2D = Callable[[np.ndarray], np.ndarray]
 NOT_SHEET = (
     "This doesn't look like sheet metal or tube with one constant thickness. If it is a bent part, "
     "model the bends with an inside radius. Otherwise it needs a custom quote."
+)
+
+SHARP_BEND = (
+    "This looks like bent sheet metal with sharp corners. Give each bend an inside radius in your "
+    "model and upload it again for an instant price."
 )
 
 
@@ -57,26 +62,37 @@ def recognize(solid: Solid) -> Sheet:
     planes = sorted((f for f in solid.faces if f.kind == "plane"), key=lambda f: -f.area)
     readings: list[Sheet] = []
     problem: Unsupported | None = None
+    nearly: list[tuple[float, Unsupported]] = []
     for seed in planes[:SEEDS]:
         if any(seed.index in reading.skins for reading in readings):
             continue
+        opposite, thickness = _opposite(solid, seed)
+        if opposite is None:
+            continue
         try:
-            readings.append(_read(solid, seed))
+            readings.append(_read(solid, seed, opposite, thickness))
         except Unsupported as error:
             problem = problem or error
+            if error.warning.code != "not_sheet_or_tube":
+                nearly.append((thickness, error))
     if not readings:
-        if (not problem or problem.warning.code == "not_sheet_or_tube") and _sharp_bend(planes):
-            raise Unsupported(
-                "unsupported_bend",
-                "This looks like bent sheet metal with sharp corners. Give each bend an inside "
-                "radius in your model and upload it again for an instant price.",
-            )
+        if not nearly and _sharp_bend(planes, math.inf):
+            raise Unsupported("unsupported_bend", SHARP_BEND)
         raise problem or Unsupported("not_sheet_or_tube", NOT_SHEET)
 
     flat = min((r for r in readings if not r.bends), key=lambda r: r.thickness, default=None)
     bent = min((r for r in readings if r.bends), key=lambda r: r.thickness, default=None)
-    if flat is None or bent is None:
-        return flat or bent
+    if flat is None:
+        return bent
+    if bent is None:
+        # Seen from its narrow side, a bent strip is a valid flat shape. Don't price it as thick
+        # plate just because its bends can't be measured.
+        for thickness, error in nearly:
+            if thickness < flat.thickness:
+                raise error
+        if _sharp_bend(planes, flat.thickness):
+            raise Unsupported("unsupported_bend", SHARP_BEND)
+        return flat
     # A narrow bent strip is also a valid flat shape seen from its side, cut from thicker plate.
     ratio = flat.thickness / bent.thickness
     if ratio < 1:
@@ -104,8 +120,9 @@ def measure(solid: Solid, sheet: Sheet, result: Analysis) -> None:
     result.holes = classify_holes([Polygon(r) for r in pattern.interiors])
     lines = [line @ spin.T for line in sheet.bend_lines]
     result.svg, result.svg_view = svg(polygon_rings(pattern), [], lines)
-    for bend, line in zip(result.bends, lines, strict=True):
-        bend.line = svg_line(line)
+    room = beside_bends(pattern, lines)
+    for bend, line, (flange, distance) in zip(result.bends, lines, room, strict=True):
+        bend.line, bend.flange, bend.cutout_distance = svg_line(line), flange, distance
     if not sheet.bends:
         result.size = (*result.flat_size, sheet.thickness)
         result.build_glb = lambda: extrude(pattern, sheet.thickness)
@@ -124,16 +141,17 @@ def measure(solid: Solid, sheet: Sheet, result: Analysis) -> None:
     result.build_glb = lambda: solid.preview(rotation, move)
 
 
-def _read(solid: Solid, base: Face) -> Sheet:
-    not_sheet = Unsupported("not_sheet_or_tube", NOT_SHEET)
+def _opposite(solid: Solid, base: Face) -> tuple[Face | None, float]:
+    """The flat face straight across the metal from this one, and how far it is."""
     start = base.inside_point()
     hit = None if start is None else solid.face_hit(start, -base.normal)
-    if hit is None:
-        raise not_sheet
-    opposite, thickness = hit
-    if opposite.kind != "plane" or opposite.normal @ base.normal > -0.99999:
-        raise not_sheet
+    if hit is None or hit[0].kind != "plane" or hit[0].normal @ base.normal > -0.99999:
+        return None, 0.0
+    return hit
 
+
+def _read(solid: Solid, base: Face, opposite: Face, thickness: float) -> Sheet:
+    not_sheet = Unsupported("not_sheet_or_tube", NOT_SHEET)
     skin_a, skin_b = _grow(base), _grow(opposite)
     if skin_a.keys() & skin_b.keys():
         raise not_sheet
@@ -191,11 +209,8 @@ def _read(solid: Solid, base: Face) -> Sheet:
     )
 
 
-def _sharp_bend(planes: list[Face]) -> bool:
-    """Whether two thin walls of the same thickness stand at an angle to each other.
-
-    This only picks the message for a part that is going to a custom quote anyway.
-    """
+def _sharp_bend(planes: list[Face], thinner_than: float) -> bool:
+    """Whether two thin walls of the same thickness stand at an angle to each other."""
     walls: list[tuple[np.ndarray, float]] = []
     for face in planes[:SEEDS]:
         gaps = [
@@ -204,7 +219,7 @@ def _sharp_bend(planes: list[Face]) -> bool:
             if other.normal @ face.normal < -0.99999
         ]
         thickness = min((gap for gap in gaps if gap > 1e-3), default=None)
-        if thickness and thickness < 0.2 * math.sqrt(face.area):
+        if thickness and thickness < min(0.2 * math.sqrt(face.area), 0.999 * thinner_than):
             walls.append((face.normal, thickness))
     return any(
         abs(a @ b) < 0.99 and abs(s - t) < 1e-3

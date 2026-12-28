@@ -18,7 +18,7 @@ from ezdxf.entities import DXFEntity
 from shapely import LineString, Polygon, STRtree
 
 from .mesh import extrude
-from .plane import blank_size, classify_holes, polygon_rings, svg, svg_line
+from .plane import beside_bends, blank_size, classify_holes, polygon_rings, svg, svg_line
 from .result import Analysis, Bend, Point, Units, Unreadable, Unsupported
 
 NOMINAL_THICKNESS = 0.125
@@ -46,7 +46,7 @@ BEND_LAYER = _layer_words("bend", "fold")
 # Construction geometry those programs export next to the outline. It is never cut.
 HELPER_LAYER = re.compile(
     r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
-    r"|^tangent|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
+    r"|^tangent([_ -]?lines?)?$|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
     re.I,
 )
 MARK_LAYER = _layer_words("etch", "engrav", "scribe")
@@ -173,7 +173,11 @@ def _open(path: Path) -> tuple[Drawing, bool]:
     if head.startswith(b"AC10"):
         raise Unreadable("This is a DWG file. Save it as DXF and upload it again.")
     try:
-        document, auditor = recover.readfile(path)
+        if head.startswith(b"AutoCAD Binary DXF"):
+            document = ezdxf.readfile(path)
+            auditor = document.audit()
+        else:
+            document, auditor = recover.readfile(path)
     except (OSError, ezdxf.DXFError, ValueError, KeyError, IndexError, TypeError) as error:
         raise Unreadable(
             "This file couldn't be opened as a DXF file. Try exporting it again as DXF R2010."
@@ -203,47 +207,62 @@ def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
 
 
 def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
-    hidden = {
-        layer.dxf.name.lower() for layer in document.layers if layer.is_off() or layer.is_frozen()
-    }
+    layers = {layer.dxf.name.lower(): layer for layer in document.layers}
+
+    def hidden(entity: DXFEntity, layer: str) -> bool:
+        settings = layers.get(layer.lower())
+        if entity.dxf.get("invisible", 0) or (settings and settings.is_frozen()):
+            return True
+        # Turning a layer off doesn't hide a block's own parts on other layers. Freezing it does.
+        return bool(settings and settings.is_off() and entity.dxftype() != "INSERT")
+
+    def closed(entity: DXFEntity, layer: str) -> bool:
+        return hidden(entity, layer) or bool(HELPER_LAYER.search(layer))
+
     curves: list[Curve] = []
-    skipped: Counter[str] = Counter()
+    notes = text = unseen = 0
     heights: list[float] = []
-
-    def left_out(entity: DXFEntity, layer: str) -> bool:
-        return bool(
-            layer.lower() in hidden or entity.dxf.get("invisible", 0) or HELPER_LAYER.search(layer)
-        )
-
-    for entity, layer in _explode(document.modelspace(), left_out):
+    for entity, layer in _explode(document.modelspace(), closed):
         kind = entity.dxftype()
-        if left_out(entity, layer):
-            skipped["hidden or helper lines"] += 1
+        if hidden(entity, layer):
+            unseen += 1
+        elif HELPER_LAYER.search(layer):
+            notes += 1
+        elif MARK_LAYER.search(layer):
+            raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
         elif kind in TEXT:
-            skipped["text"] += 1
+            text += 1
         elif kind in HARMLESS:
-            skipped["notes and dimensions"] += 1
+            notes += 1
         elif kind not in CURVES:
             raise Unsupported(
                 "ignored_entities",
                 f"This drawing contains {_plain(kind)}, which we can't measure. "
                 "Export the outline as lines and arcs.",
             )
-        elif MARK_LAYER.search(layer):
-            raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
         else:
             for points, length in _flatten(entity, scale):
                 heights += [float(points[:, 2].min()), float(points[:, 2].max())]
                 curves.append(Curve(points[:, :2], length, layer))
 
-    if skipped["text"]:
+    if text:
         result.warn(
             "text_not_outlined",
             "warning",
             "This drawing has text that won't be cut. Convert it to outlines if it should be.",
         )
-    if others := [name for name in skipped if name != "text"]:
-        result.warn("ignored_entities", "info", f"We left out {' and '.join(sorted(others))}.")
+    if unseen:
+        things = "1 hidden object" if unseen == 1 else f"{unseen} hidden objects"
+        result.warn(
+            "ignored_entities",
+            "warning",
+            f"We left out {things} in this drawing. If they should be cut, show their layers "
+            "and export the file again.",
+        )
+    if notes:
+        result.warn(
+            "ignored_entities", "info", "We left out notes, dimensions and construction lines."
+        )
     if heights and max(heights) - min(heights) > 1e-3:
         raise Unsupported(
             "other", "This drawing isn't flat. Export a flat outline, or upload a STEP file."
@@ -275,6 +294,13 @@ def _explode(
         copies = entity.dxf.get("row_count", 1) * entity.dxf.get("column_count", 1)
         if copies > MAX_ENTITIES:
             raise Unsupported("other", "This drawing is too detailed for an instant price.")
+        block = entity.block()
+        if block is None or block.block.is_xref:
+            raise Unsupported(
+                "ignored_entities",
+                "This drawing uses another file that wasn't uploaded. "
+                "Bind the external reference and export the file again.",
+            )
         for insert in entity.multi_insert() if copies > 1 else [entity]:
             failed: list[str] = []
             children = list(
@@ -351,21 +377,16 @@ def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) ->
     result.kind = "bent" if lines else "flat"
     result.bends = [Bend(None, None, b.length, b.direction) for b in lines]
 
-    longest = max(result.flat_size)
-    if longest < 0.25 or longest > 240:
-        result.warn(
-            "scale_suspicious",
-            "warning",
-            f"This part measures {longest:.4g} in across. Check that the units are right.",
-        )
+    result.check_scale()
     part, *drawn = (
         shapely.affinity.rotate(shape, turn, origin=(0, 0), use_radians=True)
         for shape in (part, *(b.line for b in lines))
     )
     folds = [np.asarray(line.coords) for line in drawn]
     result.svg, result.svg_view = svg(polygon_rings(part), [], folds)
-    for bend, fold in zip(result.bends, folds, strict=True):
-        bend.line = svg_line(fold)
+    room = beside_bends(part, folds)
+    for bend, fold, (flange, distance) in zip(result.bends, folds, room, strict=True):
+        bend.line, bend.flange, bend.cutout_distance = svg_line(fold), flange, distance
     result.nominal_thickness = NOMINAL_THICKNESS
     result.build_glb = lambda: extrude(part, NOMINAL_THICKNESS)
 
@@ -533,8 +554,9 @@ def _check_border(part: Polygon, result: Analysis) -> None:
     if len(part.interiors) != 1 or around.area < 0.999 * around.minimum_rotated_rectangle.area:
         return
     window = classify_holes([Polygon(part.interiors[0])])[0]
-    if window.shape != "other":
-        return
+    window_area = Polygon(part.interiors[0]).area
+    if window.shape != "other" and window_area < 0.1 * around.area:
+        return  # An ordinary plate with a hole.
     if any(w.code in ("text_not_outlined", "ignored_entities") for w in result.warnings):
         raise Unsupported(
             "multiple_parts",
@@ -549,6 +571,13 @@ def _check_border(part: Polygon, result: Analysis) -> None:
     )
 
 
+def _direction(layer: str) -> str | None:
+    if layer.lower() == "iv_bend":  # Inventor's name for bends up. Down is IV_BEND_DOWN.
+        return "up"
+    words = {word.lower() for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+", layer)}
+    return next(iter(words), None) if len(words := words & {"up", "down"}) == 1 else None
+
+
 def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
     """Straight bend lines, with the dashes and pieces of one bend joined."""
     groups: list[tuple[np.ndarray, np.ndarray, list[np.ndarray], str | None]] = []
@@ -559,10 +588,7 @@ def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
         if size < SAME_POINT or curve.length - size > 1e-3:
             raise Unsupported("unsupported_bend", "This drawing has a curved bend line.")
         heading = span / size
-        name = curve.layer.lower()
-        direction = (
-            "down" if "down" in name else "up" if "up" in name or name == "iv_bend" else None
-        )
+        direction = _direction(curve.layer)
         for start, along, members, kind in groups:
             normal = np.array([-along[1], along[0]])
             if kind == direction and np.abs((points - start) @ normal).max() < 2e-3:

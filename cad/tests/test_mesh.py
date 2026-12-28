@@ -3,7 +3,7 @@ import struct
 
 import numpy as np
 import pytest
-from shapely import Point, box
+from shapely import Point, Polygon, box
 
 from cad_reader import step
 from cad_reader.mesh import extrude
@@ -47,3 +47,11 @@ def test_step_part(tmp_path, degrees):
     path = parts.write_step(parts.turn(shape, (1, 2, 0), degrees), tmp_path / "part.step")
     result = step.read(path)
     check(result.glb, result.volume)
+
+
+def test_many_holes_stay_light():
+    holes = [
+        Point(1 + i, 1 + j).buffer(0.3, quad_segs=32).exterior for i in range(40) for j in range(40)
+    ]
+    data = extrude(Polygon(box(0, 0, 41, 41).exterior, holes), 0.125)
+    assert len(data) < 12_000_000

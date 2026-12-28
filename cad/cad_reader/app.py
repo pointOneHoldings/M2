@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,14 @@ def _run_worker(
     raise Failure("timeout", retryable=time.monotonic() - started < FAIR_TIME)
 
 
+def _until(deadline: float, content: bytes) -> Iterator[bytes]:
+    """The content in pieces, giving up at the deadline. httpx only limits each single step."""
+    for start in range(0, len(content), 65536):
+        if time.monotonic() > deadline:
+            raise httpx.WriteTimeout("The preview upload ran out of time")
+        yield content[start : start + 65536]
+
+
 def _upload_previews(
     client: httpx.Client,
     request: AnalyzeRequest,
@@ -242,11 +251,12 @@ def _upload_previews(
         remaining = deadline - time.monotonic()
         if file.exists() and remaining > 0:
             try:
+                content = file.read_bytes()
                 answer = client.put(
                     target.url,
-                    content=file.read_bytes(),
-                    headers=target.headers,
-                    timeout=min(remaining, 10.0),
+                    content=_until(deadline, content),
+                    headers={**target.headers, "content-length": str(len(content))},
+                    timeout=min(remaining, 5.0),
                 )
                 stored = answer.is_success
             except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:

@@ -39,9 +39,9 @@ UNITS: dict[str, tuple[Units, float]] = {
     "in": ("in", 25.4),
     "ft": ("ft", 304.8),
 }
-# OpenCascade takes about 20 seconds to load a sheet with 2,000 holes, and four times that for
-# twice as many. Beyond this, a file might not finish in the time the store allows.
-MAX_FACES = 2500
+# OpenCascade takes about 9 seconds to load a sheet with 1,000 holes, and three times that for
+# twice as many. Past this, a quick custom quote beats a long wait that may fail.
+MAX_FACES = 1000
 
 TOO_DETAILED = Warning(
     "other", "blocking", "This model is too detailed for an instant price, so we need to check it."
@@ -63,6 +63,8 @@ def read(path: Path, units_override: str | None = None) -> Analysis:
             "Try exporting it again as STEP AP214 or AP242."
         )
     result, scale = _units(reader, units_override)
+    if any(w.severity == "blocking" for w in result.warnings):
+        return result
     if len(re.findall(rb"=\s*(?:ADVANCED_FACE|FACE_SURFACE)\s*\(", content)) > MAX_FACES:
         # Turning it into shapes is the slow part, so stop before that.
         result.make_unsupported(TOO_DETAILED)
@@ -87,6 +89,7 @@ def analyze(shape: TopoDS_Shape, result: Analysis) -> None:
         solid = _single_solid(shape)
         result.volume = solid.volume
         _measure(solid, result)
+        result.check_scale()
         return
     except Unsupported as error:
         problem = error.warning
@@ -203,10 +206,20 @@ def _units(reader: STEPControl_Reader, override: str | None) -> tuple[Analysis, 
     reader.FileUnits(lengths, angles, solid_angles)
     names = {lengths.Value(i).ToCString().lower() for i in range(1, lengths.Length() + 1)}
     known = {UNITS[name] for name in names if name in UNITS}
-    file_unit, file_mm = known.pop() if len(known) == 1 else (None, 1.0)
+    file_unit, file_mm = next(iter(known)) if len(known) == 1 else (None, 1.0)
 
     if override:
         result = Analysis(units=override, units_source="override")
+        if len(known) > 1:
+            # Each shape is already converted from its own units, so there is no one correction.
+            result.make_unsupported(
+                Warning(
+                    "low_confidence",
+                    "blocking",
+                    "This file mixes several units, so we need to check its size with you.",
+                )
+            )
+            return result, 1 / 25.4
         return result, (1.0 if override == "in" else 1 / 25.4) / file_mm
     if file_unit is None:
         result = Analysis(units="mm", units_source="assumed")

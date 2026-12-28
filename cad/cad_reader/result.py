@@ -8,6 +8,10 @@ from typing import Any, Literal
 Severity = Literal["info", "warning", "blocking"]
 Point = tuple[float, float, float]
 Line = tuple[tuple[float, float], tuple[float, float]]
+# Parts outside this range, in inches at their longest, are often in the wrong units. No limit can
+# catch every mix-up, so the store shows the size too.
+SMALLEST, LARGEST = 0.5, 240.0
+
 Units = Literal["in", "ft", "mm", "cm", "m"]
 
 
@@ -43,6 +47,8 @@ class Bend:
     length: float
     direction: Literal["up", "down"] | None
     line: Line | None = None  # its ends in the SVG's coordinates
+    flange: float | None = None  # None when it can't be measured
+    cutout_distance: float | None = None  # None when the part has no cutouts
 
 
 @dataclass
@@ -93,6 +99,17 @@ class Analysis:
     def warn(self, code: str, severity: Severity, message: str, at: Point | None = None) -> None:
         self.warnings.append(Warning(code, severity, message, at))
 
+    def check_scale(self) -> None:
+        """Point out a size that suggests the wrong units, unless the customer just chose them."""
+        longest = max(self.size)
+        if self.units_source != "override" and not SMALLEST < longest < LARGEST:
+            self.warn(
+                "scale_suspicious",
+                "warning",
+                f"This part measures {longest:.4g} in at its longest. Check that the units are "
+                "right.",
+            )
+
     def make_unsupported(self, reason: Warning) -> None:
         """Drop every measurement a price could be built from."""
         self.kind = "unsupported"
@@ -115,16 +132,7 @@ class Analysis:
             "cutLengthIn": _round(self.cut_length),
             "cutStarts": self.cut_starts,
             "holes": _group_holes(self.holes),
-            "bends": [
-                {
-                    "angleDeg": None if b.angle_deg is None else round(b.angle_deg, 2),
-                    "insideRadiusIn": _round(b.inside_radius),
-                    "lengthIn": _round(b.length),
-                    "direction": b.direction,
-                    "line": b.line and [[_round(v) for v in end] for end in b.line],
-                }
-                for b in self.bends
-            ],
+            "bends": [_bend(b) for b in self.bends],
             "tube": self.tube
             and {
                 "profile": self.tube.profile,
@@ -153,8 +161,28 @@ class Analysis:
         }
 
 
+def _bend(bend: Bend) -> dict[str, Any]:
+    body = {
+        "angleDeg": None if bend.angle_deg is None else round(bend.angle_deg, 2),
+        "insideRadiusIn": _round(bend.inside_radius),
+        "lengthIn": _round(bend.length),
+        "direction": bend.direction,
+        "line": bend.line and [[_round(v) for v in end] for end in bend.line],
+    }
+    # The contract tells "couldn't measure" from "no cutouts" by leaving the fields out.
+    if bend.flange is not None:
+        body["flangeIn"] = _round(bend.flange)
+        body["cutoutDistanceIn"] = _round(bend.cutout_distance)
+    return body
+
+
 def _round(value: float | None) -> float | None:
-    return None if value is None else round(float(value), 4)
+    if value is None:
+        return None
+    # Zero has a meaning of its own, so a tiny measurement keeps its digits instead.
+    if 1e-9 < abs(value) < 1e-3:
+        return float(f"{value:.3g}")
+    return round(float(value), 4)
 
 
 def _group_holes(holes: list[Hole]) -> list[dict[str, Any]]:
