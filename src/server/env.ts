@@ -21,6 +21,11 @@ const schema = z
     EMAIL_DRIVER: z.enum(["log", "resend"]),
     EMAIL_FROM: z.string().min(1),
     RESEND_API_KEY: optional,
+    PAYMENT_DRIVER: z.enum(["local", "stripe"]),
+    STRIPE_SECRET_KEY: optional,
+    STRIPE_WEBHOOK_SECRET: optional,
+    STRIPE_TAX: z.enum(["on", "off"]).default("off"),
+    MACHINETOP_EMAIL: optional.pipe(z.email().optional()),
   })
   .superRefine((env, ctx) => {
     const issue = (key: string, message: string) =>
@@ -30,6 +35,12 @@ const schema = z
       issue("CAD_READER_SECRET", "Required when CAD_READER_URL is set");
     if (env.EMAIL_DRIVER === "resend" && !env.RESEND_API_KEY)
       issue("RESEND_API_KEY", "Required when EMAIL_DRIVER is resend");
+    if (env.PAYMENT_DRIVER === "stripe") {
+      if (!env.STRIPE_SECRET_KEY)
+        issue("STRIPE_SECRET_KEY", "Required when PAYMENT_DRIVER is stripe");
+      if (!env.STRIPE_WEBHOOK_SECRET)
+        issue("STRIPE_WEBHOOK_SECRET", "Required when PAYMENT_DRIVER is stripe");
+    }
 
     // A real deployment must not run on the stand-ins. Localhost may, to try a production build.
     const deployed =
@@ -44,6 +55,7 @@ const schema = z
     if (env.STORAGE_DRIVER === "local")
       issue("STORAGE_DRIVER", "Local files don't survive a deploy");
     if (env.EMAIL_DRIVER === "log") issue("EMAIL_DRIVER", "Emails would never be sent");
+    if (env.PAYMENT_DRIVER === "local") issue("PAYMENT_DRIVER", "Orders would never be paid for");
   });
 
 export type Env = z.infer<typeof schema>;

@@ -8,6 +8,13 @@
       "when": 1798434042338,
       "tag": "0000_mighty_whizzer",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798434570652,
+      "tag": "0001_volatile_thena",
+      "breakpoints": true
     }
   ]
 }

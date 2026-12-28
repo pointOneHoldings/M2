@@ -163,7 +163,6 @@ export const orders = pgTable(
       .unique()
       .default(sql`nextval('order_numbers')`),
     ownerId: ownerId("owner_id"),
-    cartId: uuid("cart_id").references(() => carts.id),
     status: orderStatus("status").notNull().default("pending_payment"),
     /** Lets a guest open the status page from an email. Treat it as a password. */
     accessToken: text("access_token")
@@ -260,6 +259,23 @@ export const shipments = pgTable(
   },
   (t) => [index("shipments_order_idx").on(t.orderId)],
 );
+
+/** The work we hand to MachineTop for an order. Made once the order is paid for. */
+export const productionJobs = pgTable("production_jobs", {
+  orderId: uuid("order_id")
+    .primaryKey()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  /** Opens the job sheet and its files without an account. Treat it as a password. */
+  accessToken: text("access_token")
+    .notNull()
+    .unique()
+    .default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
+  sentTo: text("sent_to"),
+  sentAt: time("sent_at"),
+  /** Why the last try to send it failed. */
+  error: text("error"),
+  createdAt: createdAt(),
+});
 
 /** Stripe sends some events twice. Insert the event id first and skip it if it's here. */
 export const stripeEvents = pgTable("stripe_events", {
