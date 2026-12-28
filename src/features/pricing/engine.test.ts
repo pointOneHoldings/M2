@@ -45,6 +45,8 @@ const sheet = (id: string, thicknessIn: number, rate: Partial<SheetOffer["rate"]
     maxBendLengthIn: 120,
     maxBendAngleDeg: 135,
     maxBendRadiusIn: 1,
+    minFlangeIn: 0.5,
+    minCutoutToBendIn: 0.4,
     ...rate,
   },
 });
@@ -295,9 +297,39 @@ test("bending limits", () => {
   expect(issues(read(bent), onSheet(EIGHTH), 1, only({ maxBendRadiusIn: 0.1 }))).toEqual([
     "bend_not_available:custom_quote",
   ]);
+  expect(issues(read(bent), onSheet(EIGHTH), 1, only({ minFlangeIn: 2 }))).toEqual([
+    "flange_too_short:custom_quote",
+  ]);
+  const beside = (changes: Partial<PartAnalysis["bends"][number]>) =>
+    read(bent, { bends: [{ ...read(bent).bends[0], ...changes }] });
+  for (const cutoutDistanceIn of [0, 0.3])
+    expect(issues(beside({ cutoutDistanceIn }), onSheet(EIGHTH), 1, catalog())).toEqual([
+      "cutout_near_bend:custom_quote",
+    ]);
+  const near = beside({ cutoutDistanceIn: 0.4 });
+  expect(priced(near, onSheet(EIGHTH), 1, catalog()).status).toBe("priced");
+  // What wasn't measured can't be checked, so a person looks at it.
+  const holes = [{ shape: "round" as const, minWidthIn: 0.5, count: 1 }];
+  for (const part of [
+    beside({ flangeIn: undefined }),
+    beside({ cutoutDistanceIn: undefined }),
+    read(bent, { holes }),
+  ]) {
+    expect(issues(part, onSheet(EIGHTH), 1, catalog())).toEqual(["unsupported_part:custom_quote"]);
+    expect(estimate(part, onSheet(EIGHTH), 1, catalog())).not.toBeNull();
+  }
   const open = read(bent, {
     thicknessIn: null,
-    bends: [{ angleDeg: null, insideRadiusIn: null, lengthIn: 4, direction: null }],
+    bends: [
+      {
+        angleDeg: null,
+        insideRadiusIn: null,
+        lengthIn: 4,
+        direction: null,
+        flangeIn: 1.9,
+        cutoutDistanceIn: null,
+      },
+    ],
   });
   expect(issues(open, onSheet(EIGHTH), 1, catalog())).toEqual(["bend_angle_missing:fix"]);
   expect(issues(open, onSheet(EIGHTH, { bends: [] }), 1, catalog())).toEqual([

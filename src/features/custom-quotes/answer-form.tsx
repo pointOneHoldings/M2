@@ -107,6 +107,8 @@ export function AnswerForm({
 }
 
 export function DeclineForm({ requestId, contactEmail, seen }: Target) {
+  // The reason being typed is about the part as it was when the page opened.
+  const [declining] = useState(seen);
   return (
     <ActionForm
       action={sendDecline.bind(null, requestId)}
@@ -114,7 +116,7 @@ export function DeclineForm({ requestId, contactEmail, seen }: Target) {
       variant="secondary"
       confirm={() => `Email ${contactEmail} that you can't quote this part?`}
     >
-      <input type="hidden" name="seen" value={seen} />
+      <input type="hidden" name="seen" value={declining} />
       <TextArea
         label="Why you can’t quote it"
         name="reply"

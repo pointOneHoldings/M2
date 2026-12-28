@@ -94,6 +94,8 @@ export const rateDraftSchema = z
         "maxBendLengthIn",
         "maxBendAngleDeg",
         "maxBendRadiusIn",
+        "minFlangeIn",
+        "minCutoutToBendIn",
       ] as const;
       if (row.bendEach !== null) {
         for (const field of others)

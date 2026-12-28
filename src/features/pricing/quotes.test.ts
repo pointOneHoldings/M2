@@ -14,6 +14,7 @@ import {
   user,
 } from "@/db";
 import { seedCatalog } from "@/db/seed";
+import { env } from "@/server/env";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
 import { emptyDatabase } from "../../../tests/empty-database";
 import { getPartOptions, priceConfiguration, saveQuote } from ".";
@@ -95,6 +96,27 @@ test("only the owner's measured parts are priced", async () => {
     quantity: 1,
   });
   expect(unmeasured).toMatchObject({ issues: [{ code: "not_analyzed" }] });
+});
+
+test("a live site never sells at placeholder rates", async () => {
+  const input = { partId, ownerId, configuration, quantity: 1 };
+  const local = { ...env() };
+  Object.assign(env(), { NODE_ENV: "production", ALLOW_STAND_INS: false });
+  try {
+    const refused = [{ code: "not_offered", resolution: "custom_quote" }];
+    expect(await priceConfiguration(input)).toMatchObject({ issues: refused });
+    expect(await saveQuote(input)).toMatchObject({ issues: refused });
+    const options = (await getPartOptions(input))!;
+    expect(options.blocked).toMatchObject(refused);
+    // The customer can still say which material they want.
+    expect(options.materials.length).toBeGreaterThan(0);
+
+    await db().update(rateCards).set({ placeholder: false });
+    expect(await priceConfiguration(input)).toMatchObject({ status: "priced" });
+  } finally {
+    Object.assign(env(), local);
+    await db().update(rateCards).set({ placeholder: true });
+  }
 });
 
 test("bad quantities are refused", async () => {

@@ -249,6 +249,23 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "flangeIn": {
+                    "description": "Shortest flange beside the bend, on the flat pattern: square to the bend's centre line, on both sides and along its whole length, to the part's outer edge or the next bend's centre line. Leave out when it can't be measured, and the part goes to a custom quote.",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "cutoutDistanceIn": {
+                    "description": "Shortest distance on the flat pattern from the bend's centre line to a cutout inside the part. 0 when a cutout crosses the bend, null when there are no cutouts. Leave out when it can't be measured, and the part goes to a custom quote.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [

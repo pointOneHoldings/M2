@@ -30,8 +30,8 @@ export const processOf = (analysis: PartAnalysis): PartConfiguration["process"] 
 export const offersFor = (analysis: PartAnalysis, catalog: Catalog): StockOffer[] =>
   processOf(analysis) === "tube" ? catalog.tubes : catalog.sheets;
 
-/** Problems with the part itself, which no choice of material can solve. */
-export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
+/** Why the part can't even be costed: something about it wasn't or can't be measured. */
+export function checkMeasurements(analysis: PartAnalysis): ConfigurationIssue[] {
   const blocking = analysis.warnings.filter((warning) => warning.severity === "blocking");
   if (blocking.length > 0) {
     return blocking.map(({ message }) => issue("unsupported_part", message, "custom_quote"));
@@ -47,6 +47,23 @@ export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
     return [issue("unsupported_part", "This part needs a quote from our team.", "custom_quote")];
   }
   return [];
+}
+
+/** Problems with the part itself, which no choice of material can solve. */
+export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
+  const problems = checkMeasurements(analysis);
+  if (problems.length > 0) return problems;
+  // Without these, nobody knows whether the press brake can hold the part.
+  const unchecked = analysis.bends.some(
+    ({ flangeIn, cutoutDistanceIn }) =>
+      flangeIn === undefined ||
+      cutoutDistanceIn === undefined ||
+      // Null says there are no cutouts, so it can't be right when there are.
+      (cutoutDistanceIn === null && analysis.holes.length > 0),
+  );
+  return unchecked
+    ? [issue("unsupported_part", "Our team has to check the bends on this part.", "custom_quote")]
+    : [];
 }
 
 /** Each bend's angle: the file's, or the customer's where the file leaves it open. */
@@ -102,6 +119,20 @@ function stockProblems(analysis: PartAnalysis, offer: StockOffer, angles: (numbe
           add(
             "bend_not_available",
             `The sharpest bend turns ${inches(sharpest)}°. In ${name} we bend up to ${inches(rate.maxBendAngleDeg!)}°.`,
+          );
+        const flange = Math.min(...analysis.bends.map((bend) => bend.flangeIn!));
+        if (flange < rate.minFlangeIn! - LIMIT_TOLERANCE_IN)
+          add(
+            "flange_too_short",
+            `The shortest flange is ${inches(flange)} in from its bend line. In ${name} it has to be at least ${inches(rate.minFlangeIn!)} in.`,
+          );
+        const cutout = Math.min(...analysis.bends.map((bend) => bend.cutoutDistanceIn ?? Infinity));
+        if (cutout === 0 || cutout < rate.minCutoutToBendIn! - LIMIT_TOLERANCE_IN)
+          add(
+            "cutout_near_bend",
+            cutout === 0
+              ? "A cutout crosses a bend line."
+              : `A cutout is ${inches(cutout)} in from a bend line. In ${name} it has to be at least ${inches(rate.minCutoutToBendIn!)} in away.`,
           );
         const roundest = Math.max(...analysis.bends.map((bend) => bend.insideRadiusIn ?? 0));
         if (roundest > rate.maxBendRadiusIn! + LIMIT_TOLERANCE_IN)
@@ -171,6 +202,8 @@ function noStockFits(
     too_small: `This part is smaller than we can cut from any of ${materials}.`,
     hole_too_small: `The smallest cutout is too small for all of ${materials}.`,
     bend_not_available: `We can't make these bends in any of ${materials}.`,
+    flange_too_short: `A flange is too short to bend in any of ${materials}.`,
+    cutout_near_bend: `A cutout is too close to a bend for all of ${materials}.`,
     bend_too_long: `The longest bend is too long for all of ${materials}.`,
   };
   return issue(

@@ -221,7 +221,10 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
             <p className="mb-5 text-sm">
               {estimate ? (
                 <>
-                  Today’s rates for what they chose, ignoring limits: {money(estimate.costCents)}{" "}
+                  {card?.placeholder && "Based on placeholder rates, so don’t rely on it. "}
+                  Today’s rates for what they chose, ignoring limits: {money(
+                    estimate.costCents,
+                  )}{" "}
                   cost each at a quantity of {estimate.quantity}
                   {estimate.unitPriceCents !== null &&
                     `, which normally sells for ${money(estimate.unitPriceCents)}`}
