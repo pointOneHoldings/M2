@@ -4,6 +4,7 @@
  * the email service drops a second copy with the same key.
  */
 import "server-only";
+import { setTimeout } from "node:timers/promises";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, orderEmails, type Queryable } from "@/db";
 import { sendEmail, type Email } from "@/server/email";
@@ -21,8 +22,9 @@ export const queueEmail = async (
 
 /** Longer than one try takes, so nobody else picks up an email that's being sent. */
 const CLAIM_MS = 60_000;
-/** At once. Resend refuses more than a few a second. */
+/** Resend refuses more than a few a second, so a longer queue goes in batches with a pause. */
 const BATCH = 3;
+const PAUSE_MS = 500;
 /** Someone may be waiting for the page. The next call sends the rest. */
 const ENOUGH_MS = 10_000;
 
@@ -35,8 +37,9 @@ export async function deliverEmails() {
   try {
     while (Date.now() < start + ENOUGH_MS) {
       const emails = await claim(new Date(start - CLAIM_MS));
-      if (emails.length === 0) return;
       await Promise.all(emails.map(send));
+      if (emails.length < BATCH) return;
+      await setTimeout(PAUSE_MS);
     }
   } catch (error) {
     console.error("Could not send the waiting order emails", error);
@@ -98,13 +101,15 @@ export async function retryEmails(tx: Queryable, orderId: string, which?: SQL) {
   return waiting.length;
 }
 
-/** For emails that a later change made wrong. Returns how many there were. */
-export async function dropUnsent(tx: Queryable, orderId: string, kind: EmailKind) {
-  const dropped = await tx
+/** For emails that a later change made wrong. Returns them. */
+export const dropUnsent = (tx: Queryable, orderId: string, ...kinds: EmailKind[]) =>
+  tx
     .delete(orderEmails)
     .where(
-      and(eq(orderEmails.orderId, orderId), eq(orderEmails.kind, kind), isNull(orderEmails.sentAt)),
+      and(
+        eq(orderEmails.orderId, orderId),
+        inArray(orderEmails.kind, kinds),
+        isNull(orderEmails.sentAt),
+      ),
     )
-    .returning({ id: orderEmails.id });
-  return dropped.length;
-}
+    .returning();

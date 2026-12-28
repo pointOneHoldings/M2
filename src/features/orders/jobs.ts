@@ -31,7 +31,12 @@ export async function queueJob(tx: Queryable, order: PlacedOrder): Promise<boole
   // One that's still trying goes out instead of a second one, unless the address changed.
   const waiting = and(eq(orderEmails.kind, "job"), eq(orderEmails.to, to));
   if ((await retryEmails(tx, order.id, waiting)) > 0) return true;
-  await dropUnsent(tx, order.id, "job");
+  for (const old of await dropUnsent(tx, order.id, "job"))
+    if (old.triedAt)
+      await tx.insert(orderEvents).values({
+        orderId: order.id,
+        message: `The job may have reached ${old.to} before the shop's address changed. Tell them not to make it.`,
+      });
   const items = await itemsOf(order.id, tx);
   const pieces = items.reduce((total, item) => total + item.quantity, 0);
   await queueEmail(tx, order.id, "job", {

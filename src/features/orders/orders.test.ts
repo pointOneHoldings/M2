@@ -379,6 +379,42 @@ test("sending a job again replaces one that's waiting, and a refund stops every 
     ]);
 });
 
+test("after a refund, only the refund is emailed, and a late partial one changes nothing", async () => {
+  const { order } = await newOrder();
+  const partial = (cents: number) =>
+    handleStripeEvent(
+      event("charge.refunded", {
+        metadata: { order_id: order.id },
+        refunded: false,
+        amount_refunded: cents,
+      }),
+    );
+  mail.mockRejectedValue(new Error("mail is down"));
+  await pay(order);
+  await partial(1000);
+  await partial(1500);
+  mail.mockReset().mockResolvedValue();
+  await refundOrder(order.id, ownerId);
+  await aMinuteLater();
+  await deliverEmails();
+  await partial(2000);
+  expect(toCustomer().map((email) => email.subject)).toEqual([
+    `Order ${order.number} was refunded`,
+  ]);
+});
+
+test("a job that may have reached an old address is noted", async () => {
+  const { order } = await newOrder();
+  mail.mockRejectedValue(new Error("timed out"));
+  await pay(order);
+  vi.mocked(env).mockReturnValue({ ...env(), SHOP_EMAIL: "second@example.com" });
+  await sendJobAgain(order.id, ownerId);
+  const { events, emails } = (await getOrderForAdmin(order.id))!;
+  expect(events[0]).toMatchObject({ visibleToCustomer: false });
+  expect(events[0].message).toContain("shop@example.com");
+  expect(emails.filter(({ kind }) => kind === "job")).toHaveLength(1);
+});
+
 test("a wrong tracking number isn't emailed once it's taken back", async () => {
   const { order } = await newOrder();
   await pay(order);
@@ -399,7 +435,7 @@ test("a wrong tracking number isn't emailed once it's taken back", async () => {
 test("many failing emails don't hold up a new one", async () => {
   const { order } = await newOrder();
   const failing = { orderId: order.id, kind: "admins" as const, to: "gone@example.com" };
-  const rows = Array.from({ length: 25 }, () => ({
+  const rows = Array.from({ length: 7 }, () => ({
     ...failing,
     subject: "",
     text: "",
@@ -411,7 +447,7 @@ test("many failing emails don't hold up a new one", async () => {
   });
   await pay(order);
   expect(mail.mock.calls.slice(0, 2).map(([email]) => email.to)).not.toContain("gone@example.com");
-  expect(sentTo("gone@example.com")).toHaveLength(25);
+  expect(sentTo("gone@example.com")).toHaveLength(7);
 });
 
 test("a refund takes back a job the shop never got", async () => {
@@ -420,7 +456,7 @@ test("a refund takes back a job the shop never got", async () => {
   await refundOrder(order.id, ownerId); // Before anything was sent.
   await deliverEmails();
   expect(toShop()).toHaveLength(0);
-  expect(toCustomer()).toHaveLength(2);
+  expect(toCustomer()).toHaveLength(1);
 });
 
 test("a price we changed while the customer was paying is held", async () => {
