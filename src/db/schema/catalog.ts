@@ -108,6 +108,8 @@ export const rateCards = pgTable(
   {
     id: id(),
     note: text("note").notNull().default(""),
+    /** Made-up numbers, still waiting for real ones. The admin warns while this is set. */
+    placeholder: boolean("placeholder").notNull().default(false),
     /** The card in force is the latest one whose time has come. Null is a draft. */
     activeFrom: time("active_from"),
     /** Share of the selling price: 0.3 means a $10 cost sells for $14.29. */
@@ -160,13 +162,25 @@ export const sheetRates = pgTable(
     minLengthIn: inches("min_length_in").notNull(),
     minWidthIn: inches("min_width_in").notNull(),
     minHoleIn: inches("min_hole_in").notNull(),
+    /** Bend limits. All set when `bendEach` is. */
     maxBendLengthIn: inches("max_bend_length_in"),
+    /** Degrees from flat, so 90 is an L and 180 a fold. */
+    maxBendAngleDeg: numeric("max_bend_angle_deg", { precision: 5, scale: 2, mode: "number" }),
+    /** Largest inside radius. Anything rounder is rolled, not bent. */
+    maxBendRadiusIn: inches("max_bend_radius_in"),
+    /** Both from the bend's centre line on the flat pattern, where the die needs flat metal. */
+    minFlangeIn: inches("min_flange_in"),
+    minCutoutToBendIn: inches("min_cutout_to_bend_in"),
   },
   (t) => [
     primaryKey({ columns: [t.rateCardId, t.sheetStockId] }),
     check(
       "sheet_rates_not_negative",
       sql`${t.materialPerSqFt} >= 0 and ${t.cutPerIn} >= 0 and ${t.cutStart} >= 0 and ${t.setup} >= 0 and ${t.bendSetup} >= 0 and coalesce(${t.bendEach}, 0) >= 0`,
+    ),
+    check(
+      "sheet_rates_bend_limits",
+      sql`${t.bendEach} is null or num_nulls(${t.maxBendLengthIn}, ${t.maxBendAngleDeg}, ${t.maxBendRadiusIn}, ${t.minFlangeIn}, ${t.minCutoutToBendIn}) = 0`,
     ),
     check(
       "sheet_rates_size_order",

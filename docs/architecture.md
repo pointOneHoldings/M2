@@ -18,7 +18,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 ## Building a feature
 
 - **Next.js 16** differs from older versions. Read `node_modules/next/dist/docs/` first.
-- **Who is asking:** use `src/server/session.ts`. Filter every query by owner, in the query itself. A layout doesn't protect the actions beneath it, so call `requireAdmin()` in each admin query and action.
+- **Who is asking:** use `src/server/session.ts`. Filter every query by owner, in the query itself. A layout doesn't protect the actions beneath it, so call `requireAdmin()` in each admin page and action, before any admin query.
 - **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. Start all of a drop's uploads in one request: a new visitor's parallel requests would each make a separate guest. A new table with an owner must be added there.
 - **Input:** parse it with Zod in every action and route.
 - **Settings:** read them with `env()`, never `process.env`, and add new ones to `.env.example`.
@@ -57,10 +57,19 @@ A feature exports what others may use from `src/features/<name>/index.ts`, and n
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pricing`       | A price for a configuration, saving a quote (it works the price out again, never trusting the browser), and the rate card in force. That card holds the margin, so it stays on the server. |
 | `parts`         | A part, if it belongs to the person asking                                                                                                                                                 |
-| `custom-quotes` | Asking for a custom quote, and the admin's answers                                                                                                                                         |
+| `custom-quotes` | Asking for a custom quote, the admin's answers, and telling the admins about a saved request                                                                                               |
 | `cart`          | Adding a quote, after checking its owner and expiry                                                                                                                                        |
 
 Answering a custom quote saves a `quotes` row with `source: "custom"` directly, because `saveQuote` only knows the rates.
+
+The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rules.ts`:
+
+- Sheet is charged for the rectangle around the flat part, tube for its length, both times the waste factor.
+- Setup is charged once per line and spread over the quantity.
+- The largest quantity discount reached comes off the selling price. That comes out of the margin. A price below cost goes to a custom quote, and the admin refuses a discount larger than the margin.
+- Unit prices round up to the cent.
+- A bend has to be within the sheet's angle, radius and length limits. Its flanges and the cutouts near it need enough flat metal for the die. When the reader leaves those out, the part goes to a custom quote.
+- An issue is marked `fix` only when another material would really work. Otherwise it's `custom_quote`.
 
 ## Orders
 
