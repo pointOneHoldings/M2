@@ -18,6 +18,8 @@ export const SHEET_FIELDS = {
   bendEach: { label: "Bend", unit: "$ each", max: DOLLARS, optional: true },
   bendSetup: { label: "Bend setup", unit: "$ / line", max: DOLLARS, optional: true },
   maxBendLengthIn: { label: "Longest bend", unit: "in", max: INCHES, optional: true },
+  maxBendAngleDeg: { label: "Sharpest bend", unit: "° from flat", max: 180, optional: true },
+  maxBendRadiusIn: { label: "Largest radius", unit: "in, inside", max: INCHES, optional: true },
   maxLengthIn: { label: "Max length", unit: "in", max: INCHES },
   maxWidthIn: { label: "Max width", unit: "in", max: INCHES },
   minLengthIn: { label: "Min length", unit: "in", max: INCHES },

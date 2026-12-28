@@ -44,6 +44,17 @@ const MAX_ORDER = 10_000_000;
 export const rateDraftSchema = z
   .object({
     note: z.string().trim().max(200, "Keep the note under 200 characters"),
+    placeholder: z.boolean(),
+    /** Such as `1, 2, 10`. */
+    breaks: z.string().transform((text, ctx) => {
+      const parsed = z
+        .array(numberText("Each quantity", { min: 1, max: 100_000, integer: true }))
+        .max(20, "Show at most 20 quantities")
+        .safeParse(text.split(/[\s,]+/).filter(Boolean));
+      if (parsed.success) return parsed.data;
+      ctx.addIssue({ code: "custom", message: parsed.error.issues[0].message });
+      return z.NEVER;
+    }),
     margin: percent("Margin", 95),
     waste: percent("Waste allowance", 1000),
     minOrder: numberText("Minimum order", { max: MAX_ORDER }).transform(toCents),
@@ -69,8 +80,13 @@ export const rateDraftSchema = z
         problem("maxLengthIn", "Max length must be at least the min length");
       if (row.maxWidthIn < row.minWidthIn)
         problem("maxWidthIn", "Max width must be at least the min width");
-      if (row.bendEach === null && (row.bendSetup || row.maxBendLengthIn))
+      const limits = ["maxBendLengthIn", "maxBendAngleDeg", "maxBendRadiusIn"] as const;
+      if (row.bendEach !== null) {
+        for (const limit of limits)
+          if (row[limit] === null) problem(limit, `${SHEET_FIELDS[limit].label} is missing`);
+      } else if (row.bendSetup || limits.some((limit) => row[limit] !== null)) {
         problem("bendEach", "Bend is blank, so clear the other bend boxes too, or fill it in");
+      }
     }),
     tubes: rows(z.uuid(), TUBE_FIELDS, (row, problem) => {
       if (row.maxLengthIn < row.minLengthIn)

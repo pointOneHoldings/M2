@@ -1,14 +1,11 @@
 /**
  * What the pricing engine answers. The configurator, cart and custom quotes all use these types.
  *
- * Money is whole cents. `CostBreakdown` holds MachineTop's charges and our margin: it is
- * stored with the quote for admins and must never be sent to a customer.
+ * Money is whole cents. `CostBreakdown` holds our costs and margin: it is stored
+ * in its own table for admins and must never be sent to a customer.
  */
 import type { TubeProfile } from "./cad";
-import type { PartConfiguration } from "./configuration";
-
-/** Quantities the configurator shows prices for, as on SendCutSend. */
-export const QUANTITY_BREAKS = [1, 2, 10, 50, 100, 1000] as const;
+import type { QuotedConfiguration } from "./configuration";
 
 export type ConfigurationIssueCode =
   | "not_analyzed"
@@ -37,26 +34,36 @@ export type ConfigurationIssue = {
 
 export type PriceBreak = { quantity: number; unitPriceCents: number };
 
+/** What shipping is worked out from. One part, before packing. */
+export type PartShipping = {
+  unitWeightLb: number;
+  /** Largest first. A DXF has no thickness, so take it from the chosen stock. */
+  unitSizeIn: [number, number, number];
+};
+
 export type PriceResult =
-  | {
+  | ({
       status: "priced";
       quantity: number;
       unitPriceCents: number;
       totalCents: number;
+      /** One for each quantity in the rate card's `quantityBreaks`. */
       breaks: PriceBreak[];
       productionDays: number;
-    }
+    } & PartShipping)
   | { status: "unavailable"; issues: ConfigurationIssue[] };
 
 /** A saved price. Carts and orders point at one, so later rate changes can't alter it. */
-export type SavedQuote = {
+export type SavedQuote = PartShipping & {
   id: string;
   partId: string;
-  configuration: PartConfiguration;
+  configuration: QuotedConfiguration;
   quantity: number;
   unitPriceCents: number;
   totalCents: number;
   productionDays: number;
+  /** Shipping agreed in a custom quote, such as freight. Null means use the shipping rates. */
+  shippingCents: number | null;
   expiresAt: Date;
 };
 
@@ -78,6 +85,8 @@ export type CostBreakdown = {
 /** What the store offers, checked against one part. Safe for the browser: it has no rates. */
 export type PartOptions = {
   process: "sheet" | "tube";
+  /** Why nothing on offer can be priced for this part. Empty when some stock works. */
+  blocked: ConfigurationIssue[];
   materials: OptionMaterial[];
   services: OptionService[];
 };

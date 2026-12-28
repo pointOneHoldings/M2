@@ -14,3 +14,8 @@ A production build refuses to run until these are set, so a stand-in can't reach
 Run `pnpm db:migrate` before each release. Run `pnpm db:seed` once, then replace every rate: the starter ones are made up.
 
 Vercel Blob and Resend haven't been tried with real accounts yet. Upload, preview and reset a password on the first deployment before relying on them.
+
+## Before launch
+
+- Limit how many files and how much reader time one visitor can use. Uploads are open to guests.
+- Delete abandoned uploads, and guests who never came back.

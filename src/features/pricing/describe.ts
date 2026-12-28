@@ -1,10 +1,17 @@
 import "server-only";
 import { eq, inArray } from "drizzle-orm";
-import type { PartConfiguration } from "@/contracts/configuration";
+import type { QuotedConfiguration } from "@/contracts/configuration";
 import { db, materials, services, sheetStock, tubeStock } from "@/db";
 
-/** What was chosen, for people to read: `Mild steel A36, 1/4 in` and `Powder coat (Red)`. */
-export async function describeConfiguration(configuration: PartConfiguration) {
+/**
+ * What was chosen, for people to read: `Mild steel A36, 1/4 in` and `Powder coat (Red)`. A
+ * custom quote's whole description comes back as the material.
+ */
+export async function describeConfiguration(
+  configuration: QuotedConfiguration,
+): Promise<{ material: string; services: string[] }> {
+  if (configuration.process === "custom")
+    return { material: configuration.description, services: [] };
   const [table, stockId] =
     configuration.process === "sheet"
       ? [sheetStock, configuration.sheetStockId]
@@ -33,7 +40,7 @@ export async function describeConfiguration(configuration: PartConfiguration) {
     services: chosen.map(({ serviceId, optionId }) => {
       const service = serviceRows.find(({ id }) => id === serviceId);
       const option = service?.options.find(({ id }) => id === optionId);
-      return `${service?.name ?? serviceId}${option ? ` (${option.name})` : ""}`;
+      return `${service?.name ?? serviceId}${optionId ? ` (${option?.name ?? optionId})` : ""}`;
     }),
   };
 }
