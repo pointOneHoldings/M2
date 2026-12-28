@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: m2
     ports: ["127.0.0.1:5432:5432"]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "m2"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "m2"]
       interval: 2s
       retries: 30
     volumes: ["postgres:/var/lib/postgresql/data"]

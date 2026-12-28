@@ -207,7 +207,7 @@ test("becoming an admin locks out whoever created the account", async () => {
 });
 
 test("every table with an owner is moved when a guest signs in", async () => {
-  // Better Auth only logs a guest it couldn't delete, so a forgotten table would lose work quietly.
+  // A forgotten table stops the guest from being deleted, and so stops them from signing in.
   const { rows } = await db().execute<{ table_name: string }>(
     sql`select table_name from information_schema.columns
         where table_schema = 'public' and column_name = 'owner_id' order by table_name`,

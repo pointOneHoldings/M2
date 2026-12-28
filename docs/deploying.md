@@ -11,7 +11,7 @@ A production build refuses to run until these are set, so a stand-in can't reach
 | `CAD_READER_URL`, `CAD_READER_SECRET`                 | The deployed Python reader and a secret shared with it                |
 | `EMAIL_DRIVER=resend`, `EMAIL_FROM`, `RESEND_API_KEY` | A Resend account with the sending domain verified                     |
 
-Run `pnpm db:migrate` with the production settings before each release: it checks them too, and stops if one is missing. A serverless host may only start the server on the first request, so also check that `/api/health` answers `ok` before sending customers to a new release. Run `pnpm db:seed` once, then replace every rate: the starter ones are made up.
+Before each release, run `pnpm db:migrate:production` with the production settings in the environment. It ignores `.env.local`, checks the settings and stops if one is missing. A serverless host may only start the server on the first request, so also check that `/api/health` answers `ok` before sending customers to a new release. Run `pnpm db:seed` once, then replace every rate: the starter ones are made up.
 
 Vercel Blob and Resend haven't been tried with real accounts yet. Upload, preview and reset a password on the first deployment before relying on them.
 

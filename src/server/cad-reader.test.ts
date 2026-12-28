@@ -77,19 +77,23 @@ test.each([
 
 test("only problems with the file keep the reader's wording", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const error = (code: string, message: string) => ({
+  const error = (code: string, message: string, retryable: boolean) => ({
     contractVersion: 1,
     readerVersion: "1",
     status: "error",
-    error: { code, message, retryable: code !== "file_empty" },
+    error: { code, message, retryable },
   });
-  await reader(422, error("file_empty", "This file has no shapes in it."));
+  await reader(422, error("file_empty", "This file has no shapes in it.", false));
   expect(await readCadFile(input)).toMatchObject({
     error: { message: "This file has no shapes in it." },
   });
   server?.close();
-  await reader(500, error("download_failed", "GET https://files.example.com returned 403"));
-  expect(await readCadFile(input)).toMatchObject({
-    error: { code: "download_failed", message: expect.stringContaining("isn't available") },
-  });
+  // The reader calls these final, but the customer can try again once we've fixed them.
+  for (const code of ["unauthorized", "download_failed"]) {
+    await reader(401, error(code, "Internal detail", false));
+    expect(await readCadFile(input)).toMatchObject({
+      error: { code, retryable: true, message: expect.stringContaining("isn't available") },
+    });
+    server?.close();
+  }
 });
