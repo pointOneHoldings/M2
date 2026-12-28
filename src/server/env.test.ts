@@ -15,6 +15,8 @@ const live = {
   STRIPE_SECRET_KEY: "key",
   STRIPE_WEBHOOK_SECRET: "secret",
   STRIPE_TAX: "on",
+  SUPPORT_EMAIL: "help@store.test",
+  CRON_SECRET: "a-long-enough-secret",
 };
 
 test("accepts a complete production setup, and stand-ins when they are allowed", () => {
@@ -31,6 +33,8 @@ test.each([
   ["PAYMENT_DRIVER", "local"],
   ["STRIPE_WEBHOOK_SECRET", ""],
   ["CAD_READER_URL", ""],
+  ["SUPPORT_EMAIL", ""],
+  ["CRON_SECRET", ""],
   ["APP_URL", "http://localhost:3000"],
   ["AUTH_SECRET", "local-development-only-change-me-please"],
 ])("refuses to deploy with %s=%s", (key, value) => {

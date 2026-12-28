@@ -1,7 +1,6 @@
 import "server-only";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { siteConfig } from "@/lib/site";
 import { env } from "@/server/env";
 
 export type Email = {
@@ -13,7 +12,7 @@ export type Email = {
 };
 
 export async function sendEmail({ key, ...email }: Email) {
-  const { EMAIL_DRIVER, EMAIL_FROM, RESEND_API_KEY } = env();
+  const { EMAIL_DRIVER, EMAIL_FROM, SUPPORT_EMAIL, RESEND_API_KEY } = env();
   if (EMAIL_DRIVER === "log") {
     const file = path.join(".data/outbox", `${Date.now()}-${crypto.randomUUID()}.txt`);
     await mkdir(path.dirname(file), { recursive: true });
@@ -27,7 +26,7 @@ export async function sendEmail({ key, ...email }: Email) {
       authorization: `Bearer ${RESEND_API_KEY}`,
       ...(key && { "idempotency-key": key }),
     },
-    body: JSON.stringify({ from: EMAIL_FROM, reply_to: siteConfig.supportEmail, ...email }),
+    body: JSON.stringify({ from: EMAIL_FROM, reply_to: SUPPORT_EMAIL, ...email }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok)

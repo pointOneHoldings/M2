@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { QuotedConfiguration } from "@/contracts/configuration";
 import type { SavedQuote } from "@/contracts/pricing";
 import { cartItems, carts, db, files, parts, quotes, shippingRates } from "@/db";
-import { describeConfiguration, getActiveRateCard } from "@/features/pricing";
+import { describeConfiguration, getActiveRateCard, hasRealRates } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
 import { isOffered, MAX_CART_LINES } from "./cart";
 import { agreedShipping, shippingOptions, type ShippingOption } from "./shipping";
@@ -111,13 +111,14 @@ const MAX_SUBTOTAL_CENTS = 80_000_000;
 export async function getCart(ownerId: string): Promise<Cart> {
   const lines = await loadLines(ownerId);
   const card = await getActiveRateCard();
-  const rates = card
-    ? await db()
-        .select()
-        .from(shippingRates)
-        .where(eq(shippingRates.rateCardId, card.id))
-        .orderBy(asc(shippingRates.sortOrder), asc(shippingRates.baseCents))
-    : [];
+  const rates =
+    card && hasRealRates({ card })
+      ? await db()
+          .select()
+          .from(shippingRates)
+          .where(eq(shippingRates.rateCardId, card.id))
+          .orderBy(asc(shippingRates.sortOrder), asc(shippingRates.baseCents))
+      : [];
   const subtotalCents = lines.reduce((total, line) => total + line.quote.totalCents, 0);
   const minOrderCents = card?.minOrderCents ?? 0;
   const parcels = lines.map(({ quote }) => quote).filter((quote) => quote.shippingCents === null);

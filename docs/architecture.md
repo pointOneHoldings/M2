@@ -86,7 +86,7 @@ The code is in `src/features/orders`. `lifecycle.ts` holds every status change, 
 
 Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. The shop enters the tracking number there. File downloads on the sheet pass through the app, so that the shop gets each file under its own name.
 
-A status change saves its emails to `order_emails` in the same transaction, and `deliverEmails()` sends them afterwards. A failed one is tried again for a day, by any later order change or by a scheduler calling `/api/cron/order-emails`. The admin pages show what wasn't sent.
+A status change saves its emails to `order_emails` in the same transaction, and `deliverEmails()` sends them afterwards. A failed one is tried again for a day, by any later order change and every five minutes by `/api/cron/order-emails`. The admin pages show what wasn't sent.
 
 Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later.
 

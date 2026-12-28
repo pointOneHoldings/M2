@@ -20,7 +20,7 @@ import { sendEmail, type Email } from "@/server/email";
 import { env } from "@/server/env";
 import { addMeasuredPart, flatAnalysis, steelPlate } from "../../../tests/cart-fixtures";
 import { emptyDatabase } from "../../../tests/empty-database";
-import { getJob, getJobFile } from "./jobs";
+import { getCancelledJob, getJob, getJobFile } from "./jobs";
 import {
   approveOrder,
   completePayment,
@@ -277,6 +277,7 @@ test("the job sheet has the files and address but no prices, and closes on a ref
   expect(await refundOrder(order.id, ownerId)).toBe(true);
   expect(await refundOrder(order.id, ownerId)).toBe(false);
   expect(await getJob(token)).toBeNull();
+  expect(await getCancelledJob(token)).toEqual({ number: order.number });
   await deliverEmails();
   expect(toShop().at(-1)?.subject).toContain("STOP");
   expect(toCustomer().at(-1)?.subject).toContain("refunded");
@@ -300,6 +301,7 @@ test("a refund made in Stripe is recorded, and a partial one leaves the order go
   expect((await reload(order.id)).status).toBe("in_production");
   const { events } = (await getOrder(order.id, null, order.accessToken))!;
   expect(events.filter((e) => e.message.includes("$12.50"))).toHaveLength(1);
+  expect(toCustomer().filter((email) => email.text.includes("$12.50 of your"))).toHaveLength(1);
   await refund(true);
   await refund(true);
   expect((await reload(order.id)).status).toBe("refunded");
@@ -354,6 +356,62 @@ test("a job email that failed isn't tried again after the stop", async () => {
   await aMinuteLater();
   await deliverEmails();
   expect(toShop().map((email) => email.subject)).toEqual([`STOP job ${order.number}: cancelled`]);
+});
+
+test("sending a job again replaces one that's waiting, and a refund stops every address", async () => {
+  const { order } = await newOrder();
+  mail.mockRejectedValue(new Error("mail is down"));
+  await pay(order);
+  mail.mockReset().mockResolvedValue();
+  await sendJobAgain(order.id, ownerId);
+  await deliverEmails();
+  expect(toShop()).toHaveLength(1);
+
+  vi.mocked(env).mockReturnValue({ ...env(), SHOP_EMAIL: "second@example.com" });
+  await sendJobAgain(order.id, ownerId);
+  await deliverEmails();
+  await refundOrder(order.id, ownerId);
+  await deliverEmails();
+  for (const to of ["shop@example.com", "second@example.com"])
+    expect(sentTo(to).map((email) => email.subject)).toEqual([
+      expect.stringContaining(`Job ${order.number}`),
+      `STOP job ${order.number}: cancelled`,
+    ]);
+});
+
+test("a wrong tracking number isn't emailed once it's taken back", async () => {
+  const { order } = await newOrder();
+  await pay(order);
+  mail.mockReset().mockResolvedValue();
+  const ship = (trackingNumber: string) =>
+    shipOrder(order.id, { carrier: "UPS", trackingNumber }, ownerId);
+  await ship("1ZRIGHT");
+  await ship("1ZWRONG");
+  const { shipments } = (await getOrderForAdmin(order.id))!;
+  const wrong = shipments.find((box) => box.trackingNumber === "1ZWRONG")!;
+  await removeShipment(order.id, wrong.id, ownerId);
+  await deliverEmails();
+  expect(toCustomer()).toHaveLength(1);
+  expect(toCustomer()[0].text).toContain("1ZRIGHT");
+  expect(toCustomer()[0].text).not.toContain("1ZWRONG");
+});
+
+test("many failing emails don't hold up a new one", async () => {
+  const { order } = await newOrder();
+  const failing = { orderId: order.id, kind: "admins" as const, to: "gone@example.com" };
+  const rows = Array.from({ length: 25 }, () => ({
+    ...failing,
+    subject: "",
+    text: "",
+    triedAt: new Date(0),
+  }));
+  await db().insert(orderEmails).values(rows);
+  mail.mockImplementation(async ({ to }: Email) => {
+    if (to.startsWith("gone")) throw new Error("no such address");
+  });
+  await pay(order);
+  expect(mail.mock.calls.slice(0, 2).map(([email]) => email.to)).not.toContain("gone@example.com");
+  expect(sentTo("gone@example.com")).toHaveLength(25);
 });
 
 test("a refund takes back a job the shop never got", async () => {

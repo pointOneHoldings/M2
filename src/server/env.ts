@@ -26,6 +26,8 @@ const schema = z
     STRIPE_WEBHOOK_SECRET: optional,
     STRIPE_TAX: optional.pipe(z.enum(["on", "off"]).optional()),
     SHOP_EMAIL: optional.pipe(z.email().optional()),
+    /** Customers and the shop are told to write here. */
+    SUPPORT_EMAIL: optional.pipe(z.email().default("support@example.com")),
     CRON_SECRET: optional.pipe(z.string().min(16).optional()),
     /** Only for trying a production build on your own machine. */
     ALLOW_STAND_INS: z.stringbool().default(false),
@@ -62,6 +64,9 @@ const schema = z
     if (env.STORAGE_DRIVER === "local")
       issue("STORAGE_DRIVER", "Local files don't survive a deploy");
     if (env.EMAIL_DRIVER === "log") issue("EMAIL_DRIVER", "Emails would never be sent");
+    if (env.SUPPORT_EMAIL.endsWith("@example.com"))
+      issue("SUPPORT_EMAIL", "Set an address that you read");
+    if (!env.CRON_SECRET) issue("CRON_SECRET", "Required: failed emails would not be tried again");
     if (env.PAYMENT_DRIVER === "local") issue("PAYMENT_DRIVER", "Orders would never be paid for");
   });
 

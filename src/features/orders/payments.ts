@@ -144,9 +144,11 @@ async function recordRefund(charge: Stripe.Charge) {
     .where(eq(orders.id, orderId));
   if (order && !order.paidAt) throw new Error(`Order ${orderId} was refunded before it was paid`);
   if (!order) return;
-  if (!charge.refunded)
-    return db().transaction((tx) => addPartialRefund(tx, orderId, charge.amount_refunded));
-  await db().transaction((tx) => markRefunded(tx, orderId));
+  await db().transaction((tx) =>
+    charge.refunded
+      ? markRefunded(tx, orderId)
+      : addPartialRefund(tx, orderId, charge.amount_refunded),
+  );
   await deliverEmails();
 }
 

@@ -10,7 +10,6 @@ import { SignInChoice } from "@/features/cart/sign-in-choice";
 import { CheckoutForm } from "@/features/orders/checkout-form";
 import { lastDelivery } from "@/features/orders/queries";
 import { formatCents, plural } from "@/lib/format";
-import { siteConfig } from "@/lib/site";
 import { env } from "@/server/env";
 import { getCurrentUser } from "@/server/session";
 import { storage } from "@/server/storage";
@@ -110,10 +109,10 @@ function Blocked({ cart }: { cart: Cart }) {
           <>
             Write to{" "}
             <a
-              href={`mailto:${siteConfig.supportEmail}?subject=Large%20order`}
+              href={`mailto:${env().SUPPORT_EMAIL}?subject=Large%20order`}
               className="text-accent underline"
             >
-              {siteConfig.supportEmail}
+              {env().SUPPORT_EMAIL}
             </a>{" "}
             and we&apos;ll arrange it with you, or split it into smaller orders.
           </>
@@ -125,10 +124,10 @@ function Blocked({ cart }: { cart: Cart }) {
           <>
             It&apos;s too large or heavy for parcel carriers. Write to{" "}
             <a
-              href={`mailto:${siteConfig.supportEmail}?subject=Freight%20quote`}
+              href={`mailto:${env().SUPPORT_EMAIL}?subject=Freight%20quote`}
               className="text-accent underline"
             >
-              {siteConfig.supportEmail}
+              {env().SUPPORT_EMAIL}
             </a>{" "}
             with your part names and ZIP code for a freight price, or order fewer parts at a time.
           </>

@@ -7,7 +7,7 @@ import { getOrder } from "@/features/orders/queries";
 import { ReorderButton } from "@/features/orders/reorder-button";
 import { STAGES, stageOf, STATUS_LABELS } from "@/features/orders/status";
 import { formatDate } from "@/lib/format";
-import { siteConfig } from "@/lib/site";
+import { env } from "@/server/env";
 import { getCurrentUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Order", robots: { index: false } };
@@ -99,10 +99,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             {!stopped && `We email updates and a link to this page to ${order.contactEmail}. `}
             To change or cancel an order, write to{" "}
             <a
-              href={`mailto:${siteConfig.supportEmail}?subject=Order%20${order.number}`}
+              href={`mailto:${env().SUPPORT_EMAIL}?subject=Order%20${order.number}`}
               className="text-accent underline"
             >
-              {siteConfig.supportEmail}
+              {env().SUPPORT_EMAIL}
             </a>{" "}
             as soon as you can. Production starts soon after you pay, so we can&apos;t promise
             changes.
