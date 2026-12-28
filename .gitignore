@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
 
 # next.js
 /.next/
@@ -44,7 +46,7 @@ next-env.d.ts
 # local file storage
 /.data/
 
-# python (cad-reader)
+# python (cad)
 __pycache__/
 .venv/
 *.egg-info/

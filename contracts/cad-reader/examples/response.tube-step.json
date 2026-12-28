@@ -33,7 +33,7 @@
     },
     "previews": {
       "glb": true,
-      "svg": true,
+      "svg": false,
       "nominalThicknessIn": null
     },
     "warnings": []

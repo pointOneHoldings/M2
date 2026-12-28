@@ -85,7 +85,10 @@ export const cadBendSchema = z.object({
     .number()
     .gt(0)
     .max(180)
-    .describe("How far the metal turns from flat: an L bracket is 90, a slight kink is 10"),
+    .nullable()
+    .describe(
+      "How far the metal turns from flat: an L bracket is 90, a slight kink is 10. null for DXF bend lines without an angle, which the customer then picks.",
+    ),
   insideRadiusIn: length.nullable().describe("null when unknown, as with DXF bend lines"),
   lengthIn: positiveLength.describe("Length along the bend line"),
   direction: z.enum(["up", "down"]).nullable(),
@@ -127,8 +130,15 @@ export const partAnalysisSchema = z.object({
     .nullable()
     .describe("Net area of one unfolded face, holes removed. null for tube."),
   volumeCuIn: positiveLength.nullable().describe("null for a DXF"),
-  cutLengthIn: length.describe("Total laser path for one part, outline and holes"),
-  cutStarts: z.number().int().nonnegative().describe("Pierces: one per closed contour"),
+  cutLengthIn: positiveLength
+    .nullable()
+    .describe("Total laser path for one part, outline and holes. null when unsupported."),
+  cutStarts: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .describe("Pierces: one per closed contour. null when unsupported."),
   holes: z.array(cadHoleSchema).describe("Cutouts grouped by shape and width"),
   bends: z.array(cadBendSchema).describe("One entry per bend. Empty unless kind is bent."),
   tube: cadTubeSchema.nullable().describe("Set only when kind is tube"),

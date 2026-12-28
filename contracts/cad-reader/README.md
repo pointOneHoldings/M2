@@ -30,11 +30,11 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 
 ## Rules
 
-- **A readable file never returns an error.** If it opens but can't be cut, return `ok` with `kind: "unsupported"`, whatever could be measured, and at least one `blocking` warning saying why. The customer gets a custom quote.
+- **A readable file never returns an error.** If it opens but can't be cut, return `ok` with `kind: "unsupported"` and at least one `blocking` warning saying why. Set `flatSizeIn`, `thicknessIn`, `areaSqIn`, `cutLengthIn`, `cutStarts` and `tube` to null, never zero, so nothing can be priced by accident. The customer gets a custom quote.
 - **Never guess quietly.** If a measurement might be wrong enough to change the price, add a `low_confidence` or more specific warning. Make it `blocking` if the part could be underpriced.
 - **The reader doesn't know shop limits.** Maximum sizes, smallest holes, bend tooling and available materials are settings in the store. Report the geometry only.
 - **Units:** `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
-- **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null. Use 90 degrees when the angle isn't given, with a warning.
+- **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
 - **Bent parts:** if `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.
 - A failed preview isn't an error. Set its flag to false and add `preview_failed` as `info`.
@@ -43,7 +43,8 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 
 - **GLB:** one unit is one inch. Sheet lies in the XY plane with thickness along +Z, centered on X and Y, with its bottom at Z = 0. Tube runs along X, centered on all axes. Bent parts have their largest flat face on Z = 0. Leave Z up; the viewer handles it. Don't color it.
 - **DXF GLB:** extrude to 0.125 in and report that in `nominalThicknessIn`. The viewer stretches Z to the chosen thickness.
-- **SVG:** the flat outline in inches through `viewBox`, no width or height, strokes only, `stroke="currentColor"` and `vector-effect="non-scaling-stroke"`. Bend lines get `class="bend"`. No scripts, styles, text from the file or external references. For tube, draw a side view.
+- Write previews to the signed URLs rather than returning them inline: the reader needs no storage credentials, and large previews stay clear of the hosting provider's response limit.
+- **SVG:** the flat outline in inches through `viewBox`, no width or height, strokes only, `stroke="currentColor"` and `vector-effect="non-scaling-stroke"`. Bend lines get `class="bend"`. No scripts, styles, text from the file or external references. For a bent part, draw the flat pattern. For tube, skip it and set the flag to false.
 
 ## Changing it
 
