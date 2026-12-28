@@ -101,8 +101,8 @@ export function CartLine({ line }: { line: CartLineView }) {
         {expired && (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <ErrorText>
-              This price has expired.
-              {isCustom && " Remove it and ask us for a new quote."}
+              {isCustom ? "This price is no longer on offer." : "This price has expired."}
+              {isCustom && " Remove it, then use the link in our latest email or ask us again."}
             </ErrorText>
             {!isCustom && (
               <Button

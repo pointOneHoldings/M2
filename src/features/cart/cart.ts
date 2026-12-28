@@ -1,6 +1,6 @@
 /** Changes to a cart. The actions wrap these with who is asking. */
 import "server-only";
-import { and, count, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, ne, notExists, sql } from "drizzle-orm";
 import type { PartConfiguration } from "@/contracts/configuration";
 import type { ConfigurationIssue } from "@/contracts/pricing";
 import { cartItems, carts, customQuoteRequests, db, parts, quotes } from "@/db";
@@ -75,7 +75,19 @@ export async function addPart(input: {
   };
 }
 
-/** An admin can send a new price for a request, which then points at the new quote only. */
+/** The request that offers a custom quote now. An admin can send a new price or take it back. */
+const currentOffer = () =>
+  db()
+    .select()
+    .from(customQuoteRequests)
+    .where(
+      and(eq(customQuoteRequests.quoteId, quotes.id), eq(customQuoteRequests.status, "answered")),
+    );
+
+/** Whether a quote can still be bought, apart from its date. */
+export const isOffered = () =>
+  sql<boolean>`(${quotes.source} = 'instant' or ${exists(currentOffer())})`;
+
 const removeReplacedQuotes = (ownerId: string, partId: string, quoteId: string) =>
   db()
     .delete(cartItems)
@@ -92,12 +104,7 @@ const removeReplacedQuotes = (ownerId: string, partId: string, quoteId: string) 
                 eq(quotes.partId, partId),
                 eq(quotes.source, "custom"),
                 ne(quotes.id, quoteId),
-                notExists(
-                  db()
-                    .select()
-                    .from(customQuoteRequests)
-                    .where(eq(customQuoteRequests.quoteId, quotes.id)),
-                ),
+                notExists(currentOffer()),
               ),
             ),
         ),
@@ -110,13 +117,15 @@ export async function addCustomQuote(
   quoteId: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const [quote] = await db()
-    .select({ partId: quotes.partId, expiresAt: quotes.expiresAt })
+    .select({ partId: quotes.partId, expiresAt: quotes.expiresAt, offered: isOffered() })
     .from(quotes)
     .innerJoin(parts, eq(parts.id, quotes.partId))
     .where(and(eq(quotes.id, quoteId), eq(quotes.source, "custom"), eq(parts.ownerId, ownerId)));
   if (!quote) return { ok: false, message: "We couldn't find that quote." };
   if (quote.expiresAt < new Date())
     return { ok: false, message: "This quote has expired. Please ask us for a new one." };
+  if (!quote.offered)
+    return { ok: false, message: "This price was replaced. Reload the page to see the new one." };
   await removeReplacedQuotes(ownerId, quote.partId, quoteId);
   if (await putInCart(ownerId, quoteId)) return { ok: true };
   return { ok: false, message: `A cart holds up to ${MAX_CART_LINES} parts.` };

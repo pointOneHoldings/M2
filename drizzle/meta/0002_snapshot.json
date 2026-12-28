@@ -1,6 +1,6 @@
 {
-  "id": "e97b3f6c-b47d-4f0b-a9de-17a5ab617a29",
-  "prevId": "51791814-c889-4171-8c67-2e32be037913",
+  "id": "d9f43c46-6146-4f1a-9f98-6fa32f1781ec",
+  "prevId": "9115b161-b7d4-456e-8b62-f0b52f60b073",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -907,6 +907,18 @@
           "type": "numeric(9, 4)",
           "primaryKey": false,
           "notNull": false
+        },
+        "min_flange_in": {
+          "name": "min_flange_in",
+          "type": "numeric(9, 4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "min_cutout_to_bend_in": {
+          "name": "min_cutout_to_bend_in",
+          "type": "numeric(9, 4)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -956,7 +968,7 @@
         },
         "sheet_rates_bend_limits": {
           "name": "sheet_rates_bend_limits",
-          "value": "\"sheet_rates\".\"bend_each\" is null or num_nulls(\"sheet_rates\".\"max_bend_length_in\", \"sheet_rates\".\"max_bend_angle_deg\", \"sheet_rates\".\"max_bend_radius_in\") = 0"
+          "value": "\"sheet_rates\".\"bend_each\" is null or num_nulls(\"sheet_rates\".\"max_bend_length_in\", \"sheet_rates\".\"max_bend_angle_deg\", \"sheet_rates\".\"max_bend_radius_in\", \"sheet_rates\".\"min_flange_in\", \"sheet_rates\".\"min_cutout_to_bend_in\") = 0"
         },
         "sheet_rates_size_order": {
           "name": "sheet_rates_size_order",
@@ -2304,6 +2316,60 @@
       },
       "isRLSEnabled": false
     },
+    "public.order_notices": {
+      "name": "order_notices",
+      "schema": "",
+      "columns": {
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_notices_order_id_orders_id_fk": {
+          "name": "order_notices_order_id_orders_id_fk",
+          "tableFrom": "order_notices",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "order_notices_order_id_kind_pk": {
+          "name": "order_notices_order_id_kind_pk",
+          "columns": [
+            "order_id",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.orders": {
       "name": "orders",
       "schema": "",
@@ -2411,12 +2477,6 @@
         },
         "estimated_ship_date": {
           "name": "estimated_ship_date",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmation_sent_at": {
-          "name": "confirmation_sent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

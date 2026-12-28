@@ -118,7 +118,7 @@ export async function listOrdersForAdmin(status?: OrderStatus, before?: number) 
   return listPaid(status && eq(orders.status, status), before);
 }
 
-/** Paid orders that don't move until a person does something. */
+/** Orders that don't move until a person does something. */
 export async function countWaitingOrders() {
   await requireAdmin();
   const rows = await db()
@@ -127,7 +127,13 @@ export async function countWaitingOrders() {
     .where(inArray(orders.status, ["in_review", "paid"]))
     .groupBy(orders.status);
   const waiting = (status: OrderStatus) => rows.find((row) => row.status === status)?.orders ?? 0;
-  return { toReview: waiting("in_review"), toSend: waiting("paid") };
+  // The estimate is a day, so an order is late once that day is over.
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const [late] = await db()
+    .select({ orders: count() })
+    .from(orders)
+    .where(and(eq(orders.status, "in_production"), lt(orders.estimatedShipDate, yesterday)));
+  return { toReview: waiting("in_review"), toSend: waiting("paid"), late: late.orders };
 }
 
 export async function getOrderForAdmin(orderId: string) {

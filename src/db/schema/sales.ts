@@ -9,6 +9,7 @@ import {
   pgEnum,
   pgSequence,
   pgTable,
+  primaryKey,
   text,
   unique,
   uniqueIndex,
@@ -208,8 +209,6 @@ export const orders = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
     paidAt: time("paid_at"),
     estimatedShipDate: time("estimated_ship_date"),
-    /** When the customer was sent the "order received" email. */
-    confirmationSentAt: time("confirmation_sent_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -288,6 +287,19 @@ export const shipments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("shipments_order_idx").on(t.orderId)],
+);
+
+/** Emails about an order that were sent and mustn't be sent again. */
+export const orderNotices = pgTable(
+  "order_notices",
+  {
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.orderId, t.kind] })],
 );
 
 /** The work we hand to the shop for an order. Made once the order is paid for. */

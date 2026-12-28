@@ -67,8 +67,10 @@ test("a guest orders a part, and an admin sees it through to delivery", async ({
   await db().update(user).set({ role: "admin" }).where(eq(user.email, adminEmail));
   await adminPage.goto("/admin/orders");
   await adminPage.getByRole("link", { name: new RegExp(email) }).click();
-  await adminPage.getByLabel("Tracking number").fill("1Z999");
-  await adminPage.getByRole("button", { name: "Mark as shipped" }).click();
+  await shop.getByLabel("Tracking number").fill("1Z999");
+  await shop.getByRole("button", { name: "Mark as shipped" }).click();
+  await expect(shop.getByRole("link", { name: "1Z999" })).toBeVisible();
+  await adminPage.reload();
   await adminPage.getByRole("button", { name: "Mark as delivered" }).click();
   await expect(adminPage.getByText("Your parts were delivered.")).toBeVisible();
 

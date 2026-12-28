@@ -8,7 +8,7 @@
  * something twice changes nothing.
  */
 import "server-only";
-import { and, eq, inArray, isNotNull, max, ne } from "drizzle-orm";
+import { and, eq, inArray, max } from "drizzle-orm";
 import {
   cartItems,
   carts,
@@ -28,6 +28,16 @@ import type { OrderStatus } from "./status";
 import type { Payment } from "./stripe";
 
 type Order = typeof orders.$inferSelect;
+
+/** Everything after the money arrived. */
+export const PAID: OrderStatus[] = [
+  "in_review",
+  "paid",
+  "in_production",
+  "shipped",
+  "delivered",
+  "refunded",
+];
 
 /** Waits for anyone else changing this order. Null unless it's in one of these statuses. */
 export async function lockOrder(tx: Queryable, orderId: string, from: OrderStatus[]) {
@@ -65,31 +75,6 @@ async function shipDate(tx: Queryable, orderId: string) {
   return addBusinessDays(new Date(), days ?? 0);
 }
 
-/** Another paid order for the very same prices, as when two old payment pages both get paid. */
-async function paidTwin(tx: Queryable, orderId: string) {
-  const [twin] = await tx
-    .select({ number: orders.number })
-    .from(orderItems)
-    .innerJoin(orders, eq(orders.id, orderItems.orderId))
-    .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
-    .where(
-      and(
-        ne(orders.id, orderId),
-        isNotNull(orders.paidAt),
-        eq(quotes.source, "instant"), // A custom quote may be ordered again on purpose.
-        inArray(
-          orderItems.quoteId,
-          tx
-            .select({ id: orderItems.quoteId })
-            .from(orderItems)
-            .where(eq(orderItems.orderId, orderId)),
-        ),
-      ),
-    )
-    .limit(1);
-  return twin?.number;
-}
-
 /** Changes nothing if the payment was already recorded. */
 export async function completePayment(tx: Queryable, payment: Payment) {
   const { orderId, paymentIntentId, paidCents, taxCents } = payment;
@@ -101,8 +86,6 @@ export async function completePayment(tx: Queryable, payment: Payment) {
   if (order.status === "cancelled") notes.push("Paid after its checkout was cancelled.");
   if (paidCents !== totalCents)
     notes.push(`Paid ${formatCents(paidCents)}, but the order is ${formatCents(totalCents)}.`);
-  const twin = await paidTwin(tx, orderId);
-  if (twin) notes.push(`The same parts were already paid for in order ${twin}.`);
   const limit = (await getActiveRateCard(tx))?.reviewOrderCents;
   if (limit != null && order.subtotalCents >= limit)
     notes.push(`Parts come to ${formatCents(limit)} or more.`);
@@ -179,7 +162,8 @@ export const startProduction = (orderId: string, actorId: string) =>
 export const shipOrder = (
   orderId: string,
   { carrier, trackingNumber }: { carrier: string; trackingNumber: string },
-  actorId: string,
+  /** Left out when the shop enters it. */
+  actorId?: string,
 ) =>
   db().transaction(async (tx) => {
     if (!(await lockOrder(tx, orderId, ["in_production", "shipped"]))) return false;
@@ -207,20 +191,10 @@ export const markDelivered = (orderId: string, actorId: string) =>
     return true;
   });
 
-/** Records a refund that Stripe has made. Returns the status before it, or null if already done. */
-export async function markRefunded(
-  tx: Queryable,
-  orderId: string,
-  actorId?: string,
-): Promise<OrderStatus | null> {
-  const order = await lockOrder(tx, orderId, [
-    "in_review",
-    "paid",
-    "in_production",
-    "shipped",
-    "delivered",
-  ]);
-  if (!order) return null;
+/** Records a refund that Stripe has made. */
+export async function markRefunded(tx: Queryable, orderId: string, actorId?: string) {
+  const order = await lockOrder(tx, orderId, PAID);
+  if (!order || order.status === "refunded") return;
   const arrived = order.status === "shipped" || order.status === "delivered";
   await moveOrder(
     tx,
@@ -229,7 +203,6 @@ export async function markRefunded(
     arrived ? "We refunded your order in full." : "Your order was cancelled and refunded in full.",
     { actorId },
   );
-  return order.status;
 }
 
 /** Such as for one bad part. The order carries on. `refundedCents` is everything so far. */

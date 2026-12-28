@@ -119,6 +119,15 @@ const saveCustom = async (values: object) => {
       ...values,
     })
     .returning();
+  await db().insert(customQuoteRequests).values({
+    ownerId,
+    partId,
+    status: "answered",
+    quoteId: quote.id,
+    quantity: quote.quantity,
+    contactName: "Owner",
+    contactEmail: "owner@example.com",
+  });
   return quote.id;
 };
 
@@ -151,28 +160,31 @@ test("missing rates and an overfull cart say what's wrong", async () => {
   expect((await getCart(ownerId)).blocker).toBe("too_many");
 });
 
-test("a new price for the same request replaces the old one in the cart", async () => {
+test("a price that was replaced can't be bought, and the new one takes its place", async () => {
   const old = await saveCustom({});
-  const [request] = await db()
-    .insert(customQuoteRequests)
-    .values({
-      ownerId,
-      partId,
-      status: "answered",
-      quoteId: old,
-      quantity: 5,
-      contactName: "Owner",
-      contactEmail: "owner@example.com",
-    })
-    .returning();
+  const newer = await saveCustom({ unitPriceCents: 9000, totalCents: 45_000 });
   await addCustomQuote(ownerId, old);
-  const newer = await saveCustom({ unitPriceCents: 1000, totalCents: 5000 });
-  await db()
-    .update(customQuoteRequests)
-    .set({ quoteId: newer })
-    .where(eq(customQuoteRequests.id, request.id));
+  const request = eq(customQuoteRequests.quoteId, old);
+  await db().update(customQuoteRequests).set({ quoteId: newer }).where(request);
+  expect((await getCart(ownerId)).blocker).toBe("expired");
+  expect((await addCustomQuote(ownerId, old)).ok).toBe(false);
   await addCustomQuote(ownerId, newer);
-  expect((await getCart(ownerId)).lines.map((line) => line.quote.id)).toEqual([newer]);
+  const cart = await getCart(ownerId);
+  expect(cart.lines.map((line) => line.quote.id)).toEqual([newer]);
+  expect(cart.blocker).toBeNull();
+
+  await db().update(customQuoteRequests).set({ status: "declined" });
+  expect((await getCart(ownerId)).blocker).toBe("expired");
+});
+
+test("an order Stripe couldn't take is stopped in the cart", async () => {
+  const quoteId = await saveCustom({
+    quantity: 1,
+    unitPriceCents: 90_000_000,
+    totalCents: 90_000_000,
+  });
+  await addCustomQuote(ownerId, quoteId);
+  expect((await getCart(ownerId)).blocker).toBe("above_maximum");
 });
 
 test("a custom quote goes in the cart for its owner, at its own quantity", async () => {

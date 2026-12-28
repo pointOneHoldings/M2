@@ -104,7 +104,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             >
               {siteConfig.supportEmail}
             </a>{" "}
-            as soon as you can. We can&apos;t promise changes once production starts.
+            as soon as you can. Production starts soon after you pay, so we can&apos;t promise
+            changes.
           </p>
         </div>
       </div>

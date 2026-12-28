@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, ErrorText, Field } from "@/components/ui";
+import { Button, ErrorText } from "@/components/ui";
 import {
   addShipment,
   approveOrder,
@@ -9,9 +9,10 @@ import {
   confirmDelivery,
   markInProduction,
   sendToShop,
-  type AdminResult,
 } from "./admin-actions";
-import { CARRIERS, type OrderStatus } from "./status";
+import type { ActionResult } from "./action-result";
+import { ShipmentForm } from "./shipment-form";
+import type { OrderStatus } from "./status";
 
 /** The steps open to an admin from this status, with the usual one first. */
 export function AdminControls({
@@ -28,16 +29,16 @@ export function AdminControls({
   total: string;
 }) {
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<AdminResult>(null);
+  const [error, setError] = useState<ActionResult>(null);
   const [refunding, setRefunding] = useState(false);
-  const run = (action: () => Promise<AdminResult>) =>
+  const run = (action: () => Promise<ActionResult>) =>
     startTransition(async () => {
       setError(await action());
       setRefunding(false);
     });
   const button = (
     label: string,
-    action: () => Promise<AdminResult>,
+    action: () => Promise<ActionResult>,
     variant?: "primary" | "secondary",
   ) => (
     <Button className="w-full" variant={variant} disabled={pending} onClick={() => run(action)}>
@@ -63,43 +64,10 @@ export function AdminControls({
       {status === "shipped" &&
         button("Mark as delivered", () => confirmDelivery(orderId), "primary")}
       {canShip && (
-        <form
-          className="space-y-3 border-t border-line pt-3 first:border-0 first:pt-0"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const data = new FormData(form);
-            run(async () => {
-              const result = await addShipment(orderId, {
-                carrier: String(data.get("carrier")),
-                trackingNumber: String(data.get("trackingNumber")),
-              });
-              if (result === null) form.reset();
-              return result;
-            });
-          }}
-        >
-          <label className="block text-sm font-medium">
-            Carrier
-            <select
-              name="carrier"
-              className="mt-1.5 block h-11 w-full rounded-md border border-line bg-surface px-3 text-base font-normal"
-            >
-              {CARRIERS.map((carrier) => (
-                <option key={carrier}>{carrier}</option>
-              ))}
-            </select>
-          </label>
-          <Field label="Tracking number" name="trackingNumber" required maxLength={60} />
-          <Button
-            type="submit"
-            className="w-full"
-            variant={status === "shipped" ? "secondary" : "primary"}
-            disabled={pending}
-          >
-            {status === "shipped" ? "Add another box" : "Mark as shipped"}
-          </Button>
-        </form>
+        <ShipmentForm
+          another={status === "shipped"}
+          submit={(shipment) => addShipment(orderId, shipment)}
+        />
       )}
       {status === "in_production" &&
         hasJobAddress &&

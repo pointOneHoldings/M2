@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { addressSchema } from "@/contracts/address";
 import { db, orderEvents, orderItems, orders, type Queryable } from "@/db";
@@ -33,6 +33,15 @@ export async function placeOrder(
     return { message: "Your cart or our prices changed. Please check the new total." };
 
   return db().transaction(async (tx) => {
+    // Two tabs can check out at once. Only one may have a payment page, or both could be paid.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${ownerId}))`);
+    const open = await tx
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.ownerId, ownerId), eq(orders.status, "pending_payment")));
+    if (open.length > 0)
+      return { message: "You're checking out in another tab. Finish there, or try again here." };
+
     const { name, carrier, minDays, maxDays } = shipping;
     const [order] = await tx
       .insert(orders)

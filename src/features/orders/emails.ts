@@ -6,7 +6,8 @@ import { formatCents, formatDate } from "@/lib/format";
 import { siteConfig } from "@/lib/site";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
-import { addNote, lockOrder } from "./lifecycle";
+import { addNote, PAID } from "./lifecycle";
+import { sendOnce } from "./notices";
 import { itemsOf } from "./place-order";
 import { trackingUrl } from "./status";
 
@@ -82,50 +83,48 @@ async function send(tx: Queryable, kind: CustomerEmail, order: Order) {
   });
 }
 
-async function noteFailure(orderId: string, kind: CustomerEmail, error: unknown) {
-  console.error(`Could not email the customer (${kind}) about order ${orderId}`, error);
-  await addNote(db(), orderId, `The "${kind}" email to the customer couldn't be sent.`);
-}
-
 /** Never throws: the order is already changed, so a lost email becomes a note for us instead. */
 export async function emailCustomer(orderId: string, kind: CustomerEmail) {
   try {
     const [order] = await db().select().from(orders).where(eq(orders.id, orderId));
     await send(db(), kind, order);
   } catch (error) {
-    await noteFailure(orderId, kind, error);
+    console.error(`Could not email the customer (${kind}) about order ${orderId}`, error);
+    await addNote(db(), orderId, `The "${kind}" email to the customer couldn't be sent.`);
   }
 }
 
-/** Sends the "order received" email once. True when this call was the one that sent it. */
-export async function confirmOrder(orderId: string): Promise<boolean> {
-  try {
-    return await db().transaction(async (tx) => {
-      const order = await lockOrder(tx, orderId, ["in_review", "paid", "in_production"]);
-      if (!order || order.confirmationSentAt) return false;
-      // The order stays locked while this sends, so two requests can't both send it.
-      await send(tx, "placed", order);
-      await tx.update(orders).set({ confirmationSentAt: new Date() }).where(eq(orders.id, orderId));
-      return true;
-    });
-  } catch (error) {
-    await noteFailure(orderId, "placed", error);
-    return false;
-  }
+export const confirmOrder = (orderId: string) =>
+  sendOnce(orderId, "placed", ["in_review", "paid", "in_production"], (order, tx) =>
+    send(tx, "placed", order),
+  );
+
+export const confirmRefund = (orderId: string) =>
+  sendOnce(orderId, "refunded", ["refunded"], (order, tx) => send(tx, "refunded", order));
+
+async function emailAdmins(tx: Queryable, order: Order, subject: string, reason: string) {
+  const admins = await tx.select({ to: user.email }).from(user).where(eq(user.role, "admin"));
+  const text = `${reason}\n${env().APP_URL}/admin/orders/${order.id}`;
+  await Promise.all(admins.map(({ to }) => sendEmail({ to, subject, text })));
 }
 
-/** Tells the admins about a paid order that won't move until a person does something. Never throws. */
-export async function askForHelp(orderId: string) {
-  try {
-    const [order] = await db().select().from(orders).where(eq(orders.id, orderId));
-    const admins = await db().select({ to: user.email }).from(user).where(eq(user.role, "admin"));
-    const subject =
+/** For a paid order that won't move until a person does something. */
+export const askForHelp = (orderId: string) =>
+  sendOnce(orderId, "needs_help", ["in_review", "paid"], (order, tx) =>
+    emailAdmins(
+      tx,
+      order,
       order.status === "in_review"
         ? `Order ${order.number} needs checking`
-        : `Order ${order.number} wasn't sent to the shop`;
-    const text = `It's paid for and waiting for you:\n${env().APP_URL}/admin/orders/${orderId}`;
-    await Promise.all(admins.map(({ to }) => sendEmail({ to, subject, text })));
-  } catch (error) {
-    console.error(`Could not email us about order ${orderId}`, error);
-  }
-}
+        : `Order ${order.number} wasn't sent to the shop`,
+      "It's paid for and waiting for you:",
+    ),
+  );
+
+/** A bank can turn a refund down days after Stripe accepted it. */
+export const reportFailedRefund = (orderId: string, refundId: string, cents: number) =>
+  sendOnce(orderId, `refund_failed:${refundId}`, PAID, async (order, tx) => {
+    const problem = `The bank turned down a refund of ${formatCents(cents)}. The customer needs it another way.`;
+    await addNote(tx, orderId, problem);
+    await emailAdmins(tx, order, `A refund for order ${order.number} failed`, problem);
+  });

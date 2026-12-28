@@ -26,7 +26,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 
 ## Files
 
-Files never pass through the app. `startUpload()` in `src/server/files.ts` returns a signed URL and headers, the browser PUTs the file there, and `confirmUpload()` checks that it arrived. `downloadUrl()` gives a link that works for 15 minutes; check that the person may see the file first.
+Uploads never pass through the app. `startUpload()` in `src/server/files.ts` returns a signed URL and headers, the browser PUTs the file there, and `confirmUpload()` checks that it arrived. `downloadUrl()` gives a link that works for 15 minutes; check that the person may see the file first.
 
 SVG previews come from customer files. Show them with `<img>`, or clean them before putting them in the page.
 
@@ -84,6 +84,8 @@ An order copies the part's name, configuration and measurements into `order_item
 
 The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money and what follows it, `stripe.ts` the calls to Stripe, and `jobs.ts` the hand-off to the shop.
 
-Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`. If either email fails, the admin's order page says so. We get an email ourselves when a paid order needs a person.
+Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`, and the shop enters the tracking number there. File downloads on the sheet pass through the app, so that the shop gets each file under its own name. If either email fails, the admin's order page says so. We get an email ourselves when a paid order needs a person.
 
-Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later.
+Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later. `order_notices` remembers which emails went out, and one that fails is tried again the same way.
+
+A customer has at most one unpaid order. Checking out again closes the last one, and a payment for a closed one is held for review.
