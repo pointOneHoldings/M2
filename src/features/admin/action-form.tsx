@@ -17,20 +17,20 @@ export function ActionForm({
   action: (form: FormData) => Promise<FormResult>;
   submitLabel: string;
   variant?: "primary" | "secondary";
-  /** Asks the person to press again before sending, for steps that can't be taken back. */
-  confirm?: string;
+  /** What to ask before sending, for steps that can't be taken back. */
+  confirm?: (form: FormData) => string;
   className?: string;
   children?: React.ReactNode;
 }) {
   const [result, setResult] = useState<FormResult>();
-  const [armed, setArmed] = useState(false);
+  const [question, setQuestion] = useState<string>();
   const [pending, startTransition] = useTransition();
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (confirm && !armed) return setArmed(true);
     const form = new FormData(event.currentTarget);
-    setArmed(false);
+    if (confirm && !question) return setQuestion(confirm(form));
+    setQuestion(undefined);
     setResult(undefined);
     startTransition(async () => {
       const next = await action(form);
@@ -39,7 +39,7 @@ export function ActionForm({
   }
 
   return (
-    <form onSubmit={submit} onChange={() => setArmed(false)} className={className}>
+    <form onSubmit={submit} onChange={() => setQuestion(undefined)} className={className}>
       {children}
       {result && "error" in result && <ErrorText>{result.error}</ErrorText>}
       {result && "message" in result && (
@@ -47,13 +47,13 @@ export function ActionForm({
           {result.message}
         </p>
       )}
-      {armed && (
+      {question && (
         <p role="status" className="text-sm">
-          {confirm}
+          {question}
         </p>
       )}
       <Button type="submit" variant={variant} disabled={pending}>
-        {armed ? "Yes, go ahead" : submitLabel}
+        {question ? "Yes, send it" : submitLabel}
       </Button>
     </form>
   );
