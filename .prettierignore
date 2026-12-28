@@ -1,0 +1,7 @@
+/.next
+/.data
+/cad
+/drizzle
+/contracts/**/*.json
+pnpm-lock.yaml
+next-env.d.ts

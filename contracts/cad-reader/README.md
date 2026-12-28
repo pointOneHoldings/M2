@@ -8,25 +8,25 @@ The store sends one customer file to the reader. The reader measures it, stores 
 
 ## HTTP
 
-| | |
-| --- | --- |
-| Endpoint | `POST /analyze`, JSON in and JSON out |
-| Auth | `Authorization: Bearer <CAD_READER_SECRET>`. Reject everything else with 401. |
-| Health | `GET /health` returns 200 and `{"status":"ok","readerVersion":"…"}` without auth |
-| Local port | 8000. The store reads `CAD_READER_URL`. |
-| Time limit | The store gives up after 60 seconds. Stop work and return `timeout` by 50. |
-| Size limit | 50 MB, checked while downloading, not only from `sizeBytes` |
+|            |                                                                                  |
+| ---------- | -------------------------------------------------------------------------------- |
+| Endpoint   | `POST /analyze`, JSON in and JSON out                                            |
+| Auth       | `Authorization: Bearer <CAD_READER_SECRET>`. Reject everything else with 401.    |
+| Health     | `GET /health` returns 200 and `{"status":"ok","readerVersion":"…"}` without auth |
+| Local port | 8000. The store reads `CAD_READER_URL`.                                          |
+| Time limit | The store gives up after 60 seconds. Stop work and return `timeout` by 50.       |
+| Size limit | 50 MB, checked while downloading, not only from `sizeBytes`                      |
 
 The reader keeps no state. It downloads `file.url`, measures the part, and PUTs the previews to `previews.glb.url` and `previews.svg.url` with the given headers. Those URLs may point at the store, S3 or Vercel Blob, so treat them as opaque. Follow no redirects.
 
 ### Status codes
 
-| Code | Body | Meaning |
-| --- | --- | --- |
-| 200 | `status: "ok"` | Measured, including parts marked `unsupported` |
-| 400, 401 | `status: "error"` | Bad request or secret |
-| 422 | `status: "error"` | The customer's file is the problem: `file_too_large`, `file_unreadable`, `file_empty` |
-| 5xx | `status: "error"` | Our problem: `download_failed`, `timeout`, `internal` |
+| Code     | Body              | Meaning                                                                               |
+| -------- | ----------------- | ------------------------------------------------------------------------------------- |
+| 200      | `status: "ok"`    | Measured, including parts marked `unsupported`                                        |
+| 400, 401 | `status: "error"` | Bad request or secret                                                                 |
+| 422      | `status: "error"` | The customer's file is the problem: `file_too_large`, `file_unreadable`, `file_empty` |
+| 5xx      | `status: "error"` | Our problem: `download_failed`, `timeout`, `internal`                                 |
 
 ## Rules
 

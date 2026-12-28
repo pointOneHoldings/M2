@@ -1,0 +1,71 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button, ErrorText, Field } from "@/components/ui";
+import { authClient } from "@/lib/auth-client";
+
+export function CredentialsForm({ mode, next }: { mode: "sign-in" | "sign-up"; next: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const creating = mode === "sign-up";
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email"));
+    const password = String(form.get("password"));
+    setPending(true);
+    setError(undefined);
+    try {
+      const result = creating
+        ? await authClient.signUp.email({ name: String(form.get("name")), email, password })
+        : await authClient.signIn.email({ email, password });
+      if (result.error) {
+        setError(result.error.message ?? "Something went wrong. Please try again.");
+        setPending(false);
+        return;
+      }
+      router.push(next);
+      router.refresh();
+    } catch {
+      setError("We couldn't reach the store. Check your connection and try again.");
+      setPending(false);
+    }
+  }
+
+  const other = creating ? "sign-in" : "sign-up";
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {creating ? "Create an account" : "Sign in"}
+      </h1>
+      {creating && <Field label="Name" name="name" autoComplete="name" required maxLength={100} />}
+      <Field label="Email" name="email" type="email" autoComplete="email" required />
+      <Field
+        label="Password"
+        name="password"
+        type="password"
+        autoComplete={creating ? "new-password" : "current-password"}
+        required
+        {...(creating && { minLength: 10, hint: "At least 10 characters" })}
+      />
+      {error && <ErrorText>{error}</ErrorText>}
+      <Button type="submit" disabled={pending} className="w-full">
+        {creating ? "Create account" : "Sign in"}
+      </Button>
+      <div className="flex justify-between text-sm">
+        <Link href={`/${other}?next=${encodeURIComponent(next)}`} className="text-accent underline">
+          {creating ? "I have an account" : "Create an account"}
+        </Link>
+        {!creating && (
+          <Link href="/forgot-password" className="text-accent underline">
+            Forgot password?
+          </Link>
+        )}
+      </div>
+    </form>
+  );
+}

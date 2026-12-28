@@ -20,9 +20,7 @@ const positiveLength = z.number().positive();
 const uploadTargetSchema = z
   .object({
     url: z.url().describe("PUT the file body here. Short-lived and single-purpose."),
-    headers: z
-      .record(z.string(), z.string())
-      .describe("Send exactly these headers with the PUT."),
+    headers: z.record(z.string(), z.string()).describe("Send exactly these headers with the PUT."),
   })
   .describe("Where the reader stores a preview file");
 
@@ -124,7 +122,9 @@ export const partAnalysisSchema = z.object({
   flatSizeIn: z
     .tuple([positiveLength, positiveLength])
     .nullable()
-    .describe("Smallest rectangle around the unfolded part, longest side first. null for tube, or when a bent part can't be unfolded."),
+    .describe(
+      "Smallest rectangle around the unfolded part, longest side first. null for tube, or when a bent part can't be unfolded.",
+    ),
   thicknessIn: positiveLength.nullable().describe("Sheet thickness. null for a DXF and for tube."),
   areaSqIn: positiveLength
     .nullable()
@@ -180,7 +180,10 @@ export const cadResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("error"),
     error: z.object({
       code: cadErrorCodeSchema,
-      message: z.string().min(1).describe("Plain sentence. Shown to the customer for file_* codes."),
+      message: z
+        .string()
+        .min(1)
+        .describe("Plain sentence. Shown to the customer for file_* codes."),
       retryable: z.boolean(),
     }),
   }),

@@ -1,0 +1,16 @@
+# What a real deployment needs
+
+The app refuses to run on a public address until these are set, so a stand-in can't reach customers by accident.
+
+| Setting                                               | Where it comes from                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------------------- |
+| `APP_URL`                                             | The store's https address                                             |
+| `DATABASE_URL`                                        | A hosted Postgres, such as Neon. Use its pooled address.              |
+| `AUTH_SECRET`                                         | `openssl rand -base64 32`                                             |
+| `STORAGE_DRIVER=vercel-blob`                          | A Vercel Blob store with **private** access, connected to the project |
+| `CAD_READER_URL`, `CAD_READER_SECRET`                 | The deployed Python reader and a secret shared with it                |
+| `EMAIL_DRIVER=resend`, `EMAIL_FROM`, `RESEND_API_KEY` | A Resend account with the sending domain verified                     |
+
+Run `pnpm db:migrate` before each release. Run `pnpm db:seed` once, then replace every rate: the starter ones are made up.
+
+Vercel Blob and Resend haven't been tried with real accounts yet. Upload, preview and reset a password on the first deployment before relying on them.
