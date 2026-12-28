@@ -17,29 +17,29 @@ uv run ruff check .
 
 It needs `libGL` and `libexpat` on the machine, because OpenCascade links to them. Plain serverless Python runtimes often leave those out, so a container is the safe choice.
 
-| Variable | Meaning |
-| --- | --- |
-| `CAD_READER_SECRET` | Required. Every request except `/health` is refused without it. |
+| Variable             | Meaning                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CAD_READER_SECRET`  | Required. Every request except `/health` is refused without it.                                         |
 | `CAD_READER_WORKERS` | Files measured at once. Defaults to 2. Each can use up to 4 GB of memory, so set it to fit the machine. |
 
 ## How it decides
 
 A part is only measured when independent checks agree. Otherwise it comes back as `unsupported`, which the store turns into a custom quote.
 
-| Kind | What it looks for | Checks |
-| --- | --- | --- |
+| Kind              | What it looks for                                          | Checks                                                                                                                                       |
+| ----------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Flat or bent STEP | Two skins a constant distance apart, joined by square cuts | Volume equals area times thickness; cuts go right through; both skins have the same number of outlines; the part unfolds without overlapping |
-| Tube STEP | Matching outside and inside walls, round or rectangular | Exactly two cuts go all the way around; every other cut goes through the wall; volume matches the walls |
-| DXF | One closed outline with closed holes | No gaps, crossings, second part or border |
+| Tube STEP         | Matching outside and inside walls, round or rectangular    | Exactly two cuts go all the way around; every other cut goes through the wall; volume matches the walls                                      |
+| DXF               | One closed outline with closed holes                       | No gaps, crossings, second part or border                                                                                                    |
 
-| File | What it does |
-| --- | --- |
-| `app.py` | HTTP, downloads, uploads and time limits |
-| `worker.py` | Measures one file in a separate process, so a file that crashes or hangs can't take the server down. The measurements are saved before the 3D preview is built |
-| `step.py`, `sheet.py`, `tube.py` | STEP files |
-| `dxf.py` | DXF files |
-| `solid.py` | Reads faces and edges from OpenCascade |
-| `plane.py`, `mesh.py` | Hole shapes, SVG and GLB |
+| File                             | What it does                                                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.py`                         | HTTP, downloads, uploads and time limits                                                                                                                       |
+| `worker.py`                      | Measures one file in a separate process, so a file that crashes or hangs can't take the server down. The measurements are saved before the 3D preview is built |
+| `step.py`, `sheet.py`, `tube.py` | STEP files                                                                                                                                                     |
+| `dxf.py`                         | DXF files                                                                                                                                                      |
+| `solid.py`                       | Reads faces and edges from OpenCascade                                                                                                                         |
+| `plane.py`, `mesh.py`            | Hole shapes, SVG and GLB                                                                                                                                       |
 
 ## Defaults to know about
 
