@@ -194,18 +194,21 @@ function StockPicker({
 }
 
 /** Names a stock to quote, even one that can't be priced instantly. */
-export function StockSelect({ options, choices, onChange }: StepProps) {
-  if (options.materials.length === 0) return null;
+export function StockSelect({
+  options,
+  stockId,
+  onChange,
+}: {
+  options: PartOptions;
+  stockId: string | null;
+  onChange: (stockId: string | null) => void;
+}) {
   return (
     <label className="block text-sm font-medium">
       Material and {options.process === "tube" ? "size" : "thickness"}
       <select
-        value={choices.stockId ?? ""}
-        onChange={(event) => {
-          const stockId = event.target.value || null;
-          const materialId = findStock(options, stockId)?.material.id ?? null;
-          onChange({ stockId, materialId });
-        }}
+        value={stockId ?? ""}
+        onChange={(event) => onChange(event.target.value || null)}
         className="mt-1.5 block h-11 w-full rounded-md border border-line bg-surface px-3 text-base font-normal"
       >
         <option value="">Something else, or not sure</option>

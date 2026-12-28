@@ -53,7 +53,6 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
           <div className="max-w-xl">
             <CustomQuoteForm
               partId={partId}
-              configuration={null}
               quantity={quantity ?? 1}
               reasons={[part.error.message]}
               contact={contact}

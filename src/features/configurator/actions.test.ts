@@ -178,7 +178,7 @@ test("a request waits until the part is measured, and works for a file nobody co
   const { id: partId } = await newPart();
   const input = { partId, configuration: null, quantity: 1, ...contact };
   const setStatus = (status: "analyzing" | "failed") =>
-    db().update(parts).set({ status }).where(eq(parts.id, partId));
+    db().update(parts).set({ status, analysisStartedAt: new Date() }).where(eq(parts.id, partId));
   await setStatus("analyzing");
   expect(await requestCustomQuote(input)).toEqual({
     error: expect.stringContaining("still measuring"),

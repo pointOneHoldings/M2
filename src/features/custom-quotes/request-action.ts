@@ -9,7 +9,7 @@ import {
   type PartConfiguration,
 } from "@/contracts/configuration";
 import { customQuoteRequests, db, parts } from "@/db";
-import { getPart } from "@/features/parts";
+import { getPart, isStalled } from "@/features/parts";
 import { getPartOptions, priceConfiguration } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
 import { announceRequest } from "./announce";
@@ -42,13 +42,17 @@ export async function requestCustomQuote(
   const result = await db().transaction(async (tx) => {
     // Locked, so pressing Send twice can't make two requests, and the size can't change meanwhile.
     const [part] = await tx
-      .select({ status: parts.status })
+      .select({ status: parts.status, analysisStartedAt: parts.analysisStartedAt })
       .from(parts)
       .where(and(eq(parts.id, partId), eq(parts.ownerId, ownerId)))
       .for("update");
     if (!part || part.status === "uploading") return missing;
     if (part.status === "analyzing")
-      return { error: "We're still measuring this part. Send your request once that's done." };
+      return {
+        error: isStalled(part)
+          ? "Measuring this part didn't finish. Reload the page and try that again first."
+          : "We're still measuring this part. Send your request once that's done.",
+      };
     const open = await openQuoteRequest(partId, tx);
     if (open) return { requestId: open.id, isNew: false };
     const [request] = await tx

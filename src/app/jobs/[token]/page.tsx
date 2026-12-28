@@ -5,7 +5,9 @@ import { Card } from "@/components/ui";
 import { getJob, type Job } from "@/features/orders/jobs";
 import { AddressLines } from "@/features/orders/order-parts";
 import { shippingName } from "@/features/orders/status";
+import { BendDrawing } from "@/features/parts/bend-drawing";
 import { formatDate, formatSize } from "@/lib/format";
+import { storage } from "@/server/storage";
 
 export const metadata: Metadata = {
   title: "Job sheet",
@@ -52,7 +54,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
   );
 }
 
-function JobItem({
+async function JobItem({
   item,
   number,
   fileUrl,
@@ -61,7 +63,9 @@ function JobItem({
   number: number;
   fileUrl: string;
 }) {
-  const { analysis, configuration } = item;
+  const { analysis, configuration, drawingKey } = item;
+  const isBent = analysis !== null && analysis.bends.length > 0;
+  const drawingUrl = isBent && drawingKey && (await storage().signDownload({ key: drawingKey }));
   const chosenBends = configuration.process === "sheet" ? configuration.bends : null;
   const facts = [
     ["Quantity", item.quantity.toLocaleString("en-US")],
@@ -95,7 +99,12 @@ function JobItem({
           </div>
         ))}
       </dl>
-      {analysis && analysis.bends.length > 0 && (
+      {drawingUrl && (
+        <div className="mt-4 h-72 max-w-xl rounded-md border border-line print:break-inside-avoid">
+          <BendDrawing url={drawingUrl} name={item.partName} analysis={analysis!} />
+        </div>
+      )}
+      {isBent && (
         <table className="mt-4 w-full text-left text-sm tabular-nums">
           <caption className="mb-1 text-left font-medium">Bends, measured from flat</caption>
           <thead className="text-muted">

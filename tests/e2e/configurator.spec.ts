@@ -16,7 +16,7 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await upload(page, file("plate.dxf"), file("notes.txt"));
   await expect(page.getByText("We can read STEP, STP and DXF files.")).toBeVisible();
   await expect(card(page, "plate")).toContainText("12 × 8 in");
-  await card(page, "plate").getByRole("link", { name: "Configure" }).click();
+  await card(page, "plate").getByRole("link", { name: "Continue" }).click();
 
   await page.getByRole("button", { name: "Continue to material" }).click();
   await page.getByRole("radio", { name: /Mild steel/ }).check();
@@ -39,7 +39,7 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
 
   // The choices are there on the next visit, and when going back to the page.
   await page.goto("/parts");
-  await card(page, "plate").getByRole("link", { name: "Configure" }).click();
+  await card(page, "plate").getByRole("link", { name: "Continue" }).click();
   await expect(page.getByRole("radio", { name: "1/4 in" })).toBeChecked();
   await page.getByText("3/8 in", { exact: true }).click();
   await page.getByRole("link", { name: "Your parts" }).click();
@@ -67,7 +67,7 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
 test("a tube only offers tube", async ({ page }) => {
   await page.goto("/");
   await upload(page, file("tube.step"));
-  await card(page, "tube").getByRole("link", { name: "Configure" }).click();
+  await card(page, "tube").getByRole("link", { name: "Continue" }).click();
   await expect(page.getByRole("radio", { name: /Tube cutting/ })).toBeChecked();
   await page.getByRole("button", { name: "Continue to material" }).click();
   await page.getByRole("radio", { name: /Mild steel/ }).check();
@@ -80,7 +80,7 @@ test("a part we can't price asks for a custom quote, and others can't open it", 
 }) => {
   await page.goto("/");
   await upload(page, file("unsupported.step"));
-  await card(page, "unsupported").getByRole("link", { name: "Get a quote" }).click();
+  await card(page, "unsupported").getByRole("link", { name: "Continue" }).click();
   await expect(page.getByText("This part is a solid block")).toBeVisible();
 
   // Someone with parts of their own.

@@ -55,15 +55,8 @@ export function formatSize(analysis: PartAnalysis, unit = displayUnit(analysis))
   return `${text.join(" × ")} ${unit}`;
 }
 
-/** Problems that mean a person has to price the part. */
-export const blockingWarnings = (analysis: PartAnalysis) =>
-  analysis.warnings.filter((warning) => warning.severity === "blocking");
-
 /** What the customer should check before ordering. Units have their own question. */
 export const fileNotes = (analysis: PartAnalysis) =>
   analysis.warnings.filter(
     (warning) => warning.severity !== "info" && warning.code !== "units_assumed",
   );
-
-export const needsCustomQuote = (analysis: PartAnalysis) =>
-  analysis.kind === "unsupported" || blockingWarnings(analysis).length > 0;

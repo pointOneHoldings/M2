@@ -17,7 +17,7 @@ import {
   type Choices,
 } from "./choices";
 import { CustomQuoteForm } from "./custom-quote-form";
-import { FinishStep, MaterialStep, MethodStep, ServicesStep, StockSelect } from "./option-steps";
+import { FinishStep, MaterialStep, MethodStep, ServicesStep } from "./option-steps";
 import { PartViewer } from "./part-viewer";
 import { PricePanel } from "./price-panel";
 import { STEP_HEADING, StepBar, type Step } from "./step-bar";
@@ -158,12 +158,15 @@ export function Configurator({
         {viewer}
         <CustomQuoteForm
           partId={part.id}
-          configuration={configuration}
+          configurationFor={(stockId) =>
+            toConfiguration({ ...choices, stockId }, analysis, options.process)
+          }
+          options={options}
+          initialStockId={choices.stockId}
           quantity={quantity ?? 1}
           reasons={(customQuoteOnly ? options.blocked : unpriceable).map(({ message }) => message)}
           contact={contact}
           request={request}
-          material={<StockSelect options={options} choices={choices} onChange={change} />}
           onBack={customQuoteOnly ? null : () => goTo(step.id)}
         />
       </div>

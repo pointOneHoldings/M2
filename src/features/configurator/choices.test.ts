@@ -107,22 +107,3 @@ test("bends are sent only when the customer had to choose them, and only once co
   // Coming back to the part keeps them.
   expect(initialChoices(bentDrawing, options, complete).bends).toEqual(bends);
 });
-
-test("a part nobody can price instantly keeps the material the customer named", () => {
-  const issue = {
-    code: "unsupported_part" as const,
-    message: "Too large",
-    resolution: "custom_quote" as const,
-  };
-  const blocked = {
-    ...options,
-    materials: options.materials.map((material) => ({
-      ...material,
-      stock: material.stock.map((stock) => ({ ...stock, issue })),
-    })),
-  };
-  const { id } = blocked.materials[0].stock[0];
-  const saved = { process: "sheet" as const, sheetStockId: id, bends: null, services: [] };
-  expect(initialChoices(flatPart, blocked, saved).stockId).toBeNull();
-  expect(initialChoices(flatPart, { ...blocked, blocked: [issue] }, saved).stockId).toBe(id);
-});

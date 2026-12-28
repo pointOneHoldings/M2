@@ -7,6 +7,7 @@
  */
 import "server-only";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, files, orderItems, orders, parts, productionJobs, quotes } from "@/db";
 import { formatDate, plural } from "@/lib/format";
 import { sendEmail } from "@/server/email";
@@ -95,6 +96,8 @@ const isOpenJob = (accessToken: string) =>
     inArray(orders.status, ["paid", "in_production", "shipped", "delivered"]),
   );
 
+const drawings = alias(files, "drawings");
+
 /** No prices and no customer email: the shop doesn't need them. */
 export async function getJob(accessToken: string) {
   const [job] = await db()
@@ -119,11 +122,13 @@ export async function getJob(accessToken: string) {
       quantity: orderItems.quantity,
       shippingAgreed: isNotNull(quotes.shippingCents).mapWith(Boolean),
       fileName: files.name,
+      drawingKey: drawings.storageKey,
     })
     .from(orderItems)
     .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
     .innerJoin(parts, eq(parts.id, orderItems.partId))
     .innerJoin(files, eq(files.id, parts.sourceFileId))
+    .leftJoin(drawings, eq(drawings.id, parts.svgFileId))
     .where(eq(orderItems.orderId, job.orderId))
     .orderBy(orderItems.partName, orderItems.id);
   return { ...job, items };

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, buttonClass, ErrorText } from "@/components/ui";
 import { fetchPart, messageOf, requestAnalysis } from "./client";
-import { fileNotes, formatSize, kindName, needsCustomQuote, type PartView } from "./part";
+import { fileNotes, formatSize, kindName, type PartView } from "./part";
 import { PartThumbnail } from "./part-thumbnail";
 import { UnitsControl } from "./units-control";
 
@@ -80,7 +80,7 @@ export function PartCard({
       </div>
       {part.status === "ready" && !analyzing && (
         <Link href={`/parts/${part.id}`} className={buttonClass()}>
-          {needsCustomQuote(part.analysis) ? "Get a quote" : "Configure"}
+          Continue
         </Link>
       )}
       {part.status === "failed" && part.error.retryable && !analyzing && (

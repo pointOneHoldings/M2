@@ -2,40 +2,49 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition } from "react";
 import { Button, buttonClass, Card, ErrorText, Field } from "@/components/ui";
 import type { PartConfiguration } from "@/contracts/configuration";
+import type { PartOptions } from "@/contracts/pricing";
 import type { QuoteRequestSummary } from "@/features/custom-quotes";
 import { requestCustomQuote } from "@/features/custom-quotes/request-action";
 import { messageOf } from "@/features/parts/client";
+import { StockSelect } from "./option-steps";
 import { STEP_HEADING } from "./step-bar";
 
 export function CustomQuoteForm({
   partId,
-  configuration,
+  options = null,
+  initialStockId = null,
+  configurationFor = () => null,
   quantity,
   reasons,
   contact,
   request,
-  material = null,
   onBack,
 }: {
   partId: string;
-  configuration: PartConfiguration | null;
+  /** What the material can be picked from. Null for a file we couldn't read. */
+  options?: PartOptions | null;
+  initialStockId?: string | null;
+  /** The customer's other choices, with this material. */
+  configurationFor?: (stockId: string | null) => PartConfiguration | null;
   quantity: number;
   /** Why there's no instant price. Empty when there could be one. */
   reasons: string[];
   contact: { name: string; email: string };
   /** The one already sent for this part, if any. */
   request: QuoteRequestSummary | null;
-  /** Picks the material, for a file we could read. */
-  material?: ReactNode;
   /** Null when an instant price isn't possible, so there is nothing to go back to. */
   onBack: (() => void) | null;
 }) {
   const router = useRouter();
+  // Its own, so naming a material we can't price doesn't disturb the instant price.
+  const [stockId, setStockId] = useState(initialStockId);
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
+
+  const canPickMaterial = options !== null && options.materials.length > 0;
 
   function send(form: FormData) {
     setError(undefined);
@@ -44,7 +53,7 @@ export function CustomQuoteForm({
       try {
         const result = await requestCustomQuote({
           partId,
-          configuration,
+          configuration: configurationFor(stockId),
           quantity: Number(text("quantity")),
           contactName: text("name"),
           contactEmail: text("email"),
@@ -131,7 +140,9 @@ export function CustomQuoteForm({
             defaultValue={quantity}
             required
           />
-          {material}
+          {canPickMaterial && (
+            <StockSelect options={options} stockId={stockId} onChange={setStockId} />
+          )}
           <label className="block text-sm font-medium">
             What should we know?
             <textarea
@@ -139,7 +150,7 @@ export function CustomQuoteForm({
               rows={4}
               maxLength={2000}
               placeholder={
-                material
+                canPickMaterial
                   ? "Finish, deadline, or what the part is for"
                   : "Material, thickness, finish, deadline, or what the part is for"
               }

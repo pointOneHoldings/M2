@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Component, useState, type ReactNode } from "react";
-import type { PartAnalysis } from "@/contracts/cad";
+import { BendDrawing, hasBendLines } from "@/features/parts/bend-drawing";
 import { fileNotes, formatInches, formatSize, type ReadyPart } from "@/features/parts/part";
 import { UnitsControl } from "@/features/parts/units-control";
 
@@ -52,11 +52,7 @@ export function PartViewer({
             <PartScene url={glbUrl} color={color} thicknessScale={thicknessScale} />
           </SceneBoundary>
         ) : view === "2D" && svgUrl ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a customer's SVG, kept out of the page */}
-            <img src={svgUrl} alt={`Flat outline of ${part.name}`} className="size-full p-8" />
-            <BendNumbers analysis={analysis} />
-          </>
+          <BendDrawing url={svgUrl} name={part.name} analysis={analysis} />
         ) : (
           <Message>There&apos;s no picture for this part, but we have its measurements.</Message>
         )}
@@ -93,37 +89,6 @@ export function PartViewer({
         ))}
       </figcaption>
     </figure>
-  );
-}
-
-const hasBendLines = (analysis: PartAnalysis) =>
-  Boolean(analysis.previews.svgViewBox) && analysis.bends.some((bend) => bend.line);
-
-/** Laid exactly over the outline, which scales the same way because the viewBox is the same. */
-function BendNumbers({ analysis }: { analysis: PartAnalysis }) {
-  const box = analysis.previews.svgViewBox;
-  if (!box || !hasBendLines(analysis)) return null;
-  const radius = Math.max(box[2], box[3]) * 0.035;
-  return (
-    <svg viewBox={box.join(" ")} className="absolute inset-0 size-full p-8" aria-hidden>
-      {analysis.bends.map(({ line }, index) => {
-        if (!line) return null;
-        const [[x1, y1], [x2, y2]] = line;
-        return (
-          <g key={index} transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})`}>
-            <circle r={radius} className="fill-accent" />
-            <text
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={radius * 1.2}
-              className="fill-white font-semibold"
-            >
-              {index + 1}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
   );
 }
 
