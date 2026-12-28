@@ -18,6 +18,6 @@ export default defineConfig({
     command: `pnpm build && pnpm start --port ${port}`,
     url: baseURL,
     timeout: 180_000,
-    env: { ...testEnv, APP_URL: baseURL, DATABASE_URL: e2eDatabaseUrl },
+    env: { ...testEnv, APP_URL: baseURL, DATABASE_URL: e2eDatabaseUrl, ALLOW_STAND_INS: "true" },
   },
 });

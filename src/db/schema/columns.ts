@@ -1,4 +1,4 @@
-import { integer, jsonb, numeric, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, integer, jsonb, numeric, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export const id = () => uuid("id").primaryKey().defaultRandom();
 export const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -11,6 +11,8 @@ export const updatedAt = () =>
 
 /** Customer-facing money. */
 export const cents = (name: string) => integer(name);
+/** Totals, which can pass the $21 million an integer holds. */
+export const bigCents = (name: string) => bigint(name, { mode: "number" });
 /** Shop rates, which are often fractions of a cent. */
 export const dollars = (name: string) => numeric(name, { precision: 12, scale: 5, mode: "number" });
 export const inches = (name: string) => numeric(name, { precision: 9, scale: 4, mode: "number" });

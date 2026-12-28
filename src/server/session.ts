@@ -17,7 +17,12 @@ export type CurrentUser = {
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // Read the request before anything else, so a build never tries to render these pages.
   const requestHeaders = await headers();
-  const session = await auth().api.getSession({ headers: requestHeaders });
+  const session = await auth().api.getSession({
+    headers: requestHeaders,
+    // Pages can't set cookies, so renewing here would extend the session but not its cookie.
+    // KeepSignedIn does it from the browser.
+    query: { disableRefresh: true },
+  });
   if (!session) return null;
   const { id, name, email, isAnonymous, role } = session.user;
   return {
@@ -32,6 +37,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 /**
  * The visitor's id, making them a guest if they're new. Use it where a visitor first creates
  * something, such as an upload. It sets a cookie, so call it from an action or route handler.
+ *
+ * Don't let a page call it several times at once: each request without a cookie makes another
+ * guest, and the browser keeps only the last. Start all of a drop's uploads in one request.
  */
 export async function getOrCreateOwnerId(): Promise<string> {
   const user = await getCurrentUser();

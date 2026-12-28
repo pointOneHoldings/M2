@@ -21,6 +21,8 @@ const schema = z
     EMAIL_DRIVER: z.enum(["log", "resend"]),
     EMAIL_FROM: z.string().min(1),
     RESEND_API_KEY: optional,
+    /** Only for trying a production build on your own machine. */
+    ALLOW_STAND_INS: z.stringbool().default(false),
   })
   .superRefine((env, ctx) => {
     const issue = (key: string, message: string) =>
@@ -31,11 +33,8 @@ const schema = z
     if (env.EMAIL_DRIVER === "resend" && !env.RESEND_API_KEY)
       issue("RESEND_API_KEY", "Required when EMAIL_DRIVER is resend");
 
-    // A real deployment must not run on the stand-ins. Localhost may, to try a production build.
-    const deployed =
-      env.NODE_ENV === "production" &&
-      !["localhost", "127.0.0.1"].includes(new URL(env.APP_URL).hostname);
-    if (!deployed) return;
+    // A real deployment must not run on the stand-ins.
+    if (env.NODE_ENV !== "production" || env.ALLOW_STAND_INS) return;
     if (!env.APP_URL.startsWith("https://")) issue("APP_URL", "Must use https");
     if (env.AUTH_SECRET.startsWith(DEV_SECRET)) issue("AUTH_SECRET", "Set a secret of your own");
     if (env.CAD_READER_SECRET?.startsWith(DEV_SECRET))

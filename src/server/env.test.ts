@@ -13,16 +13,18 @@ const live = {
   RESEND_API_KEY: "key",
 };
 
-test("accepts a complete production setup, and stand-ins on localhost", () => {
+test("accepts a complete production setup, and stand-ins when they are allowed", () => {
   expect(parseEnv(live).STORAGE_DRIVER).toBe("vercel-blob");
-  expect(parseEnv({ ...testEnv, NODE_ENV: "production" }).CAD_READER_URL).toBeUndefined();
+  expect(
+    parseEnv({ ...testEnv, NODE_ENV: "production", ALLOW_STAND_INS: "true" }).CAD_READER_URL,
+  ).toBeUndefined();
 });
 
 test.each([
   ["STORAGE_DRIVER", "local"],
   ["EMAIL_DRIVER", "log"],
   ["CAD_READER_URL", ""],
-  ["APP_URL", "http://store.example.com"],
+  ["APP_URL", "http://localhost:3000"],
   ["AUTH_SECRET", "local-development-only-change-me-please"],
 ])("refuses to deploy with %s=%s", (key, value) => {
   expect(() => parseEnv({ ...live, [key]: value })).toThrow(key);

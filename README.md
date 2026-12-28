@@ -16,7 +16,7 @@ pnpm dev                 # http://localhost:3000
 
 Nothing else needs an account. Files go to `.data/files`, emails to `.data/outbox`, and CAD measurements come from samples until `CAD_READER_URL` points at the Python reader.
 
-To open `/admin`, sign up in the store and run `pnpm admin:grant you@example.com`.
+To open `/admin`, sign up in the store, open the confirmation link in `.data/outbox`, and run `pnpm admin:grant you@example.com`.
 
 ## Check it
 
@@ -24,6 +24,8 @@ To open `/admin`, sign up in the store and run `pnpm admin:grant you@example.com
 pnpm check       # formatting, lint, types, contracts and tests
 pnpm test:e2e    # the built store in a real browser
 ```
+
+A production build refuses to start on the local stand-ins. To try one yourself, set `ALLOW_STAND_INS=true`.
 
 Tests wipe and rebuild their own databases, `m2_test` and `m2_e2e`.
 
