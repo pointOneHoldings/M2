@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "requestId": "part_example",
+  "file": {
+    "url": "https://files.example.com/uploads/abc.dxf?signature=example",
+    "name": "plate.dxf",
+    "format": "dxf",
+    "sizeBytes": 18231
+  },
+  "unitsOverride": null,
+  "previews": {
+    "glb": {
+      "url": "https://files.example.com/previews/abc.glb?signature=example",
+      "headers": {
+        "content-type": "model/gltf-binary"
+      }
+    },
+    "svg": {
+      "url": "https://files.example.com/previews/abc.svg?signature=example",
+      "headers": {
+        "content-type": "image/svg+xml"
+      }
+    }
+  }
+}

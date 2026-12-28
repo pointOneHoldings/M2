@@ -1,0 +1,43 @@
+{
+  "contractVersion": 1,
+  "readerVersion": "0.1.0",
+  "status": "ok",
+  "durationMs": 180,
+  "analysis": {
+    "kind": "bent",
+    "units": {
+      "used": "in",
+      "source": "file"
+    },
+    "sizeIn": [
+      4,
+      3,
+      2
+    ],
+    "flatSizeIn": [
+      4.7945,
+      4
+    ],
+    "thicknessIn": 0.125,
+    "areaSqIn": 19.1781,
+    "volumeCuIn": 2.3973,
+    "cutLengthIn": 17.589,
+    "cutStarts": 1,
+    "holes": [],
+    "bends": [
+      {
+        "angleDeg": 90,
+        "insideRadiusIn": 0.125,
+        "lengthIn": 4,
+        "direction": "up"
+      }
+    ],
+    "tube": null,
+    "previews": {
+      "glb": true,
+      "svg": true,
+      "nominalThicknessIn": null
+    },
+    "warnings": []
+  }
+}

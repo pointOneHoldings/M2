@@ -1,0 +1,40 @@
+{
+  "contractVersion": 1,
+  "readerVersion": "0.1.0",
+  "status": "ok",
+  "durationMs": 180,
+  "analysis": {
+    "kind": "unsupported",
+    "units": {
+      "used": "in",
+      "source": "file"
+    },
+    "sizeIn": [
+      4.5,
+      3,
+      2.25
+    ],
+    "flatSizeIn": null,
+    "thicknessIn": null,
+    "areaSqIn": null,
+    "volumeCuIn": 11.82,
+    "cutLengthIn": 0,
+    "cutStarts": 0,
+    "holes": [],
+    "bends": [],
+    "tube": null,
+    "previews": {
+      "glb": true,
+      "svg": false,
+      "nominalThicknessIn": null
+    },
+    "warnings": [
+      {
+        "code": "not_sheet_or_tube",
+        "severity": "blocking",
+        "message": "This part is a solid block, not sheet metal or tube, so it needs a custom quote.",
+        "at": null
+      }
+    ]
+  }
+}
