@@ -125,7 +125,7 @@ export async function getJob(accessToken: string) {
     .innerJoin(parts, eq(parts.id, orderItems.partId))
     .innerJoin(files, eq(files.id, parts.sourceFileId))
     .where(eq(orderItems.orderId, job.orderId))
-    .orderBy(orderItems.id);
+    .orderBy(orderItems.partName, orderItems.id);
   return { ...job, items };
 }
 export type Job = NonNullable<Awaited<ReturnType<typeof getJob>>>;

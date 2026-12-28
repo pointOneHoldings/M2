@@ -74,4 +74,8 @@ export async function placeOrder(
 
 /** Inside a transaction, pass it: waiting for a second connection can lock up the pool. */
 export const itemsOf = (orderId: string, tx: Queryable = db()) =>
-  tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id);
+  tx
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId))
+    .orderBy(orderItems.partName, orderItems.id);

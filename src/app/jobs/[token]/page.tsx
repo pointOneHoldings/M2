@@ -14,6 +14,8 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
+const UNITS = { in: "inches", ft: "feet", mm: "millimeters", cm: "centimeters", m: "meters" };
+
 export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
   const { token } = await params;
   const job = await getJob(token);
@@ -67,7 +69,7 @@ function JobItem({
     [
       "Finished size",
       analysis
-        ? `${formatSize(analysis.sizeIn)} (file read in ${analysis.units.used})`
+        ? `${formatSize(analysis.sizeIn)} (file read in ${UNITS[analysis.units.used]})`
         : "See the file. We couldn't measure it.",
     ],
     ...(analysis?.flatSizeIn ? [["Flat size", formatSize(analysis.flatSizeIn)]] : []),

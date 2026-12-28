@@ -57,9 +57,13 @@ test("a guest orders a part, and an admin sees it through to delivery", async ({
 
   const adminPage = await (await browser.newContext()).newPage();
   const adminEmail = `admin-${Date.now()}@example.com`;
-  await adminPage.request.post("/api/auth/sign-up/email", {
-    data: { name: "Admin", email: adminEmail, password: "a long password" },
-  });
+  // Sign-up is rate limited, and the other tests sign up too.
+  await expect(async () => {
+    const signUp = await adminPage.request.post("/api/auth/sign-up/email", {
+      data: { name: "Admin", email: adminEmail, password: "a long password" },
+    });
+    expect(signUp.ok()).toBe(true);
+  }).toPass();
   expect((await adminPage.goto(`/admin/orders/${orderId}`))?.status()).toBe(404);
   await db().update(user).set({ role: "admin" }).where(eq(user.email, adminEmail));
   await adminPage.goto("/admin/orders");
