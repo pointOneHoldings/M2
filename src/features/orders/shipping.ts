@@ -2,8 +2,8 @@
 import "server-only";
 import { z } from "zod";
 import type { ActionResult } from "./action-result";
-import { emailCustomer } from "./emails";
 import { shipOrder } from "./lifecycle";
+import { deliverEmails } from "./outbox";
 import { CARRIERS } from "./status";
 
 const shipmentSchema = z.object({
@@ -22,6 +22,6 @@ export async function recordShipment(
   if (!parsed.success) return parsed.error.issues[0].message;
   if (!(await shipOrder(orderId, parsed.data, actorId)))
     return "That tracking number is already here, or the order isn't in production.";
-  await emailCustomer(orderId, "shipped");
+  await deliverEmails();
   return null;
 }

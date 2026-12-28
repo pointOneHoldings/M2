@@ -6,7 +6,7 @@ import { AdminControls } from "@/features/orders/admin-controls";
 import { OrderItems, OrderSummaryCard, Shipments } from "@/features/orders/order-parts";
 import { getOrderForAdmin } from "@/features/orders/queries";
 import { STATUS_LABELS } from "@/features/orders/status";
-import { RemoveShipment } from "@/features/orders/remove-shipment";
+import { RemoveShipment, SendEmailsAgain } from "@/features/orders/small-actions";
 import { formatDate } from "@/lib/format";
 import { env } from "@/server/env";
 
@@ -15,8 +15,9 @@ export const metadata: Metadata = { title: "Order" };
 export default async function AdminOrderPage({ params }: PageProps<"/admin/orders/[orderId]">) {
   const found = await getOrderForAdmin((await params).orderId);
   if (!found) notFound();
-  const { order, items, events, shipments, job } = found;
-  const jobOpen = job && !["in_review", "refunded"].includes(order.status);
+  const { order, items, events, shipments, emails } = found;
+  const jobOpen = ["paid", "in_production", "shipped", "delivered"].includes(order.status);
+  const jobSent = emails.some((email) => email.kind === "job");
   return (
     <div className="space-y-8">
       <header>
@@ -27,7 +28,9 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
         <p className="mt-1 text-muted">
           {STATUS_LABELS[order.status]}
           {order.estimatedShipDate &&
-            ` · due to ship ${formatDate(order.estimatedShipDate)}`} ·{" "}
+            order.status !== "refunded" &&
+            ` · due to ship ${formatDate(order.estimatedShipDate)}`}{" "}
+          ·{" "}
           <a href={`mailto:${order.contactEmail}`} className="text-accent underline">
             {order.contactEmail}
           </a>
@@ -35,25 +38,32 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
       </header>
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
-          {job && (
+          {emails.length > 0 && (
+            <Card>
+              <h2 className="mb-2 font-semibold">Emails</h2>
+              <ul className="space-y-1 text-sm">
+                {emails.map((email) => (
+                  <li key={email.id}>
+                    {email.subject}, to {email.to}:{" "}
+                    {email.sentAt ? (
+                      <span className="text-muted">sent {formatDate(email.sentAt)}</span>
+                    ) : (
+                      <span className="text-danger">
+                        not sent{email.error && `. ${email.error}`}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {emails.some((email) => !email.sentAt) && <SendEmailsAgain orderId={order.id} />}
+            </Card>
+          )}
+          {jobOpen && (
             <Card>
               <h2 className="mb-2 font-semibold">Shop job</h2>
-              <p className="text-sm">
-                {job.sentAt
-                  ? `Sent to ${job.sentTo} on ${formatDate(job.sentAt)}.`
-                  : "Not sent to the shop."}
-              </p>
-              {job.error && (
-                <p className="mt-1 text-sm text-danger">Last try failed: {job.error}</p>
-              )}
-              {jobOpen && (
-                <Link
-                  href={`/jobs/${job.accessToken}`}
-                  className="mt-2 inline-block text-sm text-accent underline"
-                >
-                  Open the job sheet
-                </Link>
-              )}
+              <Link href={`/jobs/${order.jobToken}`} className="text-sm text-accent underline">
+                Open the job sheet
+              </Link>
             </Card>
           )}
           {shipments.length > 0 && (
@@ -91,11 +101,11 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           </Card>
         </div>
         <div className="space-y-6">
-          <Card className="empty:hidden">
+          <Card className="has-[>div:empty]:hidden">
             <AdminControls
               orderId={order.id}
               status={order.status}
-              jobSent={Boolean(job?.sentAt)}
+              jobSent={jobSent}
               hasJobAddress={Boolean(env().SHOP_EMAIL)}
             />
           </Card>

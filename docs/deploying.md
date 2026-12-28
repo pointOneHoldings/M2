@@ -20,6 +20,8 @@ Vercel Blob and Resend haven't been tried with real accounts yet. Upload, previe
 
 The Stripe webhook needs these events: `checkout.session.completed`, `checkout.session.expired`, `charge.refunded` and `refund.failed`. Try a test-mode order and a refund first. The requests were only checked against Stripe's mock server.
 
+Have a scheduler call `/api/cron/order-emails` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`, which is what Vercel Cron sends. It tries failed order emails again. Without it, they wait for the next order change.
+
 ## Before launch
 
 - Set a real `supportEmail` in `src/lib/site.ts`. Customers are told to write there.

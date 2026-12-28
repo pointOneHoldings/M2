@@ -49,7 +49,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </Card>
       )}
       {status !== "pending_payment" && !stopped && (
-        <ol className="grid grid-cols-4 gap-2 text-sm" aria-label="Order progress">
+        <ol className="grid grid-cols-3 gap-2 text-sm" aria-label="Order progress">
           {STAGES.map((stage, index) => {
             const label = index === 0 && status === "in_review" ? "in_review" : stage;
             const reached = index <= stageOf(status);

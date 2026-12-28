@@ -6,121 +6,84 @@
  * agreed yet, so this file is the only one to change when it is.
  */
 import "server-only";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   db,
   files,
+  orderEmails,
   orderEvents,
   orderItems,
   orders,
   parts,
-  productionJobs,
   quotes,
   shipments,
+  type Queryable,
 } from "@/db";
 import { formatDate, plural } from "@/lib/format";
-import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
-import { addNote, lockOrder, moveOrder } from "./lifecycle";
-import { sendOnce } from "./notices";
-import { itemsOf } from "./place-order";
+import { queueEmail } from "./outbox";
+import { itemsOf, type PlacedOrder } from "./place-order";
 
-export const jobSheetUrl = (accessToken: string) => `${env().APP_URL}/jobs/${accessToken}`;
-
-export type SendResult = "sent" | "failed" | "no_address" | "wrong_status";
-
-/** Emails the job and moves the order into production. Sending it again needs `again`. */
-export async function sendJob(
-  orderId: string,
-  { again = false, actorId }: { again?: boolean; actorId?: string } = {},
-): Promise<SendResult> {
+/** False when there's no address, so a person has to pass the job sheet on. */
+export async function queueJob(tx: Queryable, order: PlacedOrder): Promise<boolean> {
   const to = env().SHOP_EMAIL;
-  if (!to) return "no_address";
-  try {
-    return await db().transaction(async (tx) => {
-      const order = await lockOrder(tx, orderId, again ? ["paid", "in_production"] : ["paid"]);
-      if (!order) return "wrong_status";
-      const [job] = await tx
-        .select()
-        .from(productionJobs)
-        .where(eq(productionJobs.orderId, orderId));
-      const items = await itemsOf(orderId, tx);
-      const pieces = items.reduce((total, item) => total + item.quantity, 0);
-      // The order stays locked while this sends, so two requests can't both send it.
-      await sendEmail({
-        key: again ? undefined : `${orderId}/job`,
-        to,
-        subject: `Job ${order.number}: ${plural(items.length, "part")}, ${plural(pieces, "piece")}`,
-        text: [
-          `Job ${order.number} is ready to make.`,
-          order.estimatedShipDate && `Please ship it by ${formatDate(order.estimatedShipDate)}.`,
-          `Files, materials, quantities and the shipping address:\n${jobSheetUrl(job.accessToken)}`,
-          "Please ship in plain packaging, without prices. When it ships, enter the tracking number on that page.",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-      });
-      await tx
-        .update(productionJobs)
-        .set({ sentTo: to, sentAt: new Date(), error: null })
-        .where(eq(productionJobs.orderId, orderId));
-      await addNote(tx, orderId, `Job sent to ${to}.`, actorId);
-      if (order.status === "paid")
-        await moveOrder(tx, orderId, "in_production", "We sent your order to production.", {
-          actorId,
-        });
-      return "sent";
-    });
-  } catch (error) {
-    console.error(`Could not send the job for order ${orderId}`, error);
-    await db()
-      .update(productionJobs)
-      .set({ error: error instanceof Error ? error.message.slice(0, 500) : "Unknown error" })
-      .where(eq(productionJobs.orderId, orderId));
-    return "failed";
-  }
+  if (!to) return false;
+  const items = await itemsOf(order.id, tx);
+  const pieces = items.reduce((total, item) => total + item.quantity, 0);
+  await queueEmail(tx, order.id, "job", {
+    to,
+    subject: `Job ${order.number}: ${plural(items.length, "part")}, ${plural(pieces, "piece")}`,
+    text: [
+      `Job ${order.number} is ready to make.`,
+      order.estimatedShipDate && `Please ship it by ${formatDate(order.estimatedShipDate)}.`,
+      `Files, materials, quantities and the shipping address:\n${env().APP_URL}/jobs/${order.jobToken}`,
+      "Please ship in plain packaging, without prices. When it ships, enter the tracking number on that page.",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  });
+  return true;
 }
 
-/** Tells the shop to stop a refunded job, or tells us to when an email isn't enough. */
-export const cancelJob = (orderId: string) =>
-  sendOnce(orderId, "stop_job", ["refunded"], async ({ number }, tx, key) => {
-    const [job] = await tx.select().from(productionJobs).where(eq(productionJobs.orderId, orderId));
-    const boxes = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
-    if (boxes.some((box) => box.deliveredAt)) return;
-    if (boxes.length > 0)
-      return addNote(tx, orderId, "Some of it had shipped. If more is being made, call the shop.");
-    if (!job?.sentTo) {
-      const started = and(
-        eq(orderEvents.orderId, orderId),
-        eq(orderEvents.status, "in_production"),
-      );
-      const byHand = (await tx.select().from(orderEvents).where(started)).length > 0;
-      // A failed email may still have arrived, as when the answer was too slow.
-      if (byHand || job?.error)
-        await addNote(tx, orderId, "The shop may have this job, so call them to stop.");
-      return;
-    }
-    await sendEmail({
-      key,
-      to: job.sentTo,
-      subject: `STOP job ${number}: cancelled`,
-      text: `Job ${number} was cancelled. Please stop work on it and don't ship it. Reply if any of it is already made.`,
+/** Stops a job that's being refunded. Returns what a person still has to do, if anything. */
+export async function stopJob(tx: Queryable, order: PlacedOrder): Promise<string | null> {
+  if (order.status === "delivered") return null;
+  const jobEmails = and(eq(orderEmails.orderId, order.id), eq(orderEmails.kind, "job"));
+  // A failed try may still have arrived, as when the answer was too slow.
+  const jobs = await tx.select().from(orderEmails).where(jobEmails).for("update");
+  const told = jobs.find((email) => email.triedAt);
+  // None may go out after the stop.
+  const unsent = await tx
+    .delete(orderEmails)
+    .where(and(jobEmails, isNull(orderEmails.sentAt)))
+    .returning();
+  const boxes = await tx.select().from(shipments).where(eq(shipments.orderId, order.id));
+  if (boxes.length > 0) return "Some of it had shipped. If more is being made, call the shop.";
+  if (told) {
+    await queueEmail(tx, order.id, "stop_job", {
+      to: told.to,
+      subject: `STOP job ${order.number}: cancelled`,
+      text: `Job ${order.number} was cancelled. Please stop work on it and don't ship it. Reply if any of it is already made.`,
     });
-    await addNote(tx, orderId, `Told ${job.sentTo} to stop.`);
-  });
+    return null;
+  }
+  const started = and(eq(orderEvents.orderId, order.id), eq(orderEvents.status, "in_production"));
+  const byHand = unsent.length === 0 && (await tx.select().from(orderEvents).where(started)).length;
+  return byHand ? "The shop may have this job, so call them to stop." : null;
+}
 
 /** The job sheet stops working once an order is refunded. */
-const isOpenJob = (accessToken: string) =>
+const isOpenJob = (jobToken: string) =>
   and(
-    eq(productionJobs.accessToken, accessToken),
+    eq(orders.jobToken, jobToken),
     inArray(orders.status, ["paid", "in_production", "shipped", "delivered"]),
   );
 
 const drawings = alias(files, "drawings");
 
 /** No prices and no customer email: the shop doesn't need them. */
-export async function getJob(accessToken: string) {
+export async function getJob(jobToken: string) {
   const [job] = await db()
     .select({
       orderId: orders.id,
@@ -130,9 +93,8 @@ export async function getJob(accessToken: string) {
       shippingAddress: orders.shippingAddress,
       shipping: orders.shipping,
     })
-    .from(productionJobs)
-    .innerJoin(orders, eq(orders.id, productionJobs.orderId))
-    .where(isOpenJob(accessToken));
+    .from(orders)
+    .where(isOpenJob(jobToken));
   if (!job) return null;
   const items = await db()
     .select({
@@ -162,14 +124,13 @@ export async function getJob(accessToken: string) {
 }
 export type Job = NonNullable<Awaited<ReturnType<typeof getJob>>>;
 
-export async function getJobFile(accessToken: string, itemId: string) {
+export async function getJobFile(jobToken: string, itemId: string) {
   const [file] = await db()
     .select({ storageKey: files.storageKey, name: files.name })
-    .from(productionJobs)
-    .innerJoin(orders, eq(orders.id, productionJobs.orderId))
+    .from(orders)
     .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
     .innerJoin(parts, eq(parts.id, orderItems.partId))
     .innerJoin(files, eq(files.id, parts.sourceFileId))
-    .where(and(isOpenJob(accessToken), eq(orderItems.id, itemId)));
+    .where(and(isOpenJob(jobToken), eq(orderItems.id, itemId)));
   return file ?? null;
 }
