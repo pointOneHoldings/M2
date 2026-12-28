@@ -60,7 +60,10 @@ export function Uploader() {
       all.length > MAX_FILES_AT_ONCE
         ? `We took the first ${MAX_FILES_AT_ONCE} files. Add the rest once these are done.`
         : files.length < all.length
-          ? "We skipped a file because it's empty."
+          ? `Skipped because it's empty: ${all
+              .filter((file) => file.size === 0)
+              .map((file) => file.name)
+              .join(", ")}`
           : undefined,
     );
     if (files.length === 0) return;

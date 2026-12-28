@@ -90,6 +90,11 @@ export const cadBendSchema = z.object({
   insideRadiusIn: length.nullable().describe("null when unknown, as with DXF bend lines"),
   lengthIn: positiveLength.describe("Length along the bend line"),
   direction: z.enum(["up", "down"]).nullable(),
+  line: z
+    .tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])
+    .nullable()
+    .optional()
+    .describe("Ends of the bend line in the SVG's coordinates, so the store can number it"),
 });
 
 export const cadHoleSchema = z.object({
@@ -148,6 +153,11 @@ export const partAnalysisSchema = z.object({
     nominalThicknessIn: positiveLength
       .nullable()
       .describe("DXF only: thickness the GLB was extruded to, so the viewer can rescale it"),
+    svgViewBox: z
+      .tuple([z.number(), z.number(), positiveLength, positiveLength])
+      .nullable()
+      .optional()
+      .describe("The SVG's viewBox: x, y, width, height"),
   }),
   warnings: z.array(cadWarningSchema),
 });

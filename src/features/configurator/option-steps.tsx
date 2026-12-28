@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { PartAnalysis } from "@/contracts/cad";
 import type { OptionMaterial, OptionService, PartOptions } from "@/contracts/pricing";
@@ -80,8 +81,11 @@ export function MethodStep({ analysis }: { analysis: PartAnalysis }) {
         </div>
       )}
       <p className="text-sm text-muted">
-        We measured it at {formatSize(analysis, "in")}. If that looks wrong, change the units in
-        your parts before you order.
+        We measured it at {formatSize(analysis, "in")}. If that looks wrong,{" "}
+        <Link href="/parts" className="text-accent underline">
+          change its units
+        </Link>{" "}
+        before you order.
       </p>
     </>
   );
@@ -283,7 +287,6 @@ function BendEditor({
               </span>
             </span>
             <AngleInput
-              key={`${index}-${bend.angleDeg}`}
               label={`Angle of bend ${index + 1}, in degrees`}
               value={bend.angleDeg}
               onChange={(angleDeg) => set(index, { angleDeg })}
@@ -308,7 +311,7 @@ function BendEditor({
   );
 }
 
-/** Reports the angle once typing ends, so "9" on the way to "90" is never priced. */
+/** Keeps what was typed, and reports a number only when it's an angle we can bend to. */
 function AngleInput({
   label,
   value,
@@ -320,24 +323,28 @@ function AngleInput({
   onChange: (value: number | null) => void;
   className: string;
 }) {
-  const commit = (input: HTMLInputElement) => {
-    const angle = Number(input.value);
-    const next = input.value && angle > 0 ? Math.min(angle, 180) : null;
-    if (next === value) input.value = value === null ? "" : String(value);
-    else onChange(next);
+  const [text, setText] = useState("");
+  const parse = (typed: string) => {
+    const angle = Number(typed);
+    return typed && angle > 0 && angle <= 180 ? angle : null;
   };
+  // The value can also come from the file, or from "Use bend 1 for all".
+  const shown = value === null || parse(text) === value ? text : String(value);
   return (
     <input
       type="number"
       aria-label={label}
+      aria-invalid={shown !== "" && value === null}
       placeholder="90°"
       min={1}
       max={180}
       step="any"
-      defaultValue={value ?? ""}
-      onBlur={(event) => commit(event.currentTarget)}
-      onKeyDown={(event) => event.key === "Enter" && commit(event.currentTarget)}
-      className={className}
+      value={shown}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(parse(event.target.value));
+      }}
+      className={`aria-invalid:border-danger ${className}`}
     />
   );
 }

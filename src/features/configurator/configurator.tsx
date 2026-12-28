@@ -38,6 +38,14 @@ const COLORS: Record<string, string> = {
 };
 const DEFAULT_COLOR = "#a9b1b8";
 
+/** Empty when at least one material works. */
+function reasonsNothingFits(options: PartOptions) {
+  const stock = options.materials.flatMap((material) => material.stock);
+  if (stock.some(({ issue }) => !issue)) return [];
+  const example = stock[0]?.issue?.message;
+  return [`None of our materials fit this part.${example ? ` For example: ${example}` : ""}`];
+}
+
 export function Configurator({
   part,
   options,
@@ -72,9 +80,7 @@ export function Configurator({
   const live = usePrice(part.id, configuration && quantity ? { configuration, quantity } : null);
 
   // Steps live in the address, so the browser's Back button moves between them.
-  const customQuoteOnly =
-    needsCustomQuote(analysis) ||
-    options.materials.every((material) => material.stock.every((stock) => stock.issue));
+  const customQuoteOnly = needsCustomQuote(analysis) || reasonsNothingFits(options).length > 0;
   const requested = searchParams.get("step");
   const canOpen = (id: string) => {
     if (id === "services") return chosen !== null;
@@ -125,6 +131,7 @@ export function Configurator({
   const viewer = (
     <PartViewer
       part={part}
+      numberBends={step.id === "services"}
       thicknessIn={chosen?.stock.process === "sheet" ? chosen.stock.thicknessIn : null}
       color={finish ?? (material && COLORS[material.category]) ?? DEFAULT_COLOR}
     />
@@ -132,19 +139,13 @@ export function Configurator({
 
   if (askingForQuote)
     return (
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {viewer}
         <CustomQuoteForm
           part={part}
           configuration={configuration}
           quantity={quantity ?? 1}
-          reasons={
-            needsCustomQuote(analysis) || !customQuoteOnly
-              ? []
-              : [options.materials[0]?.stock[0]?.issue?.message].filter(
-                  (text) => text !== undefined,
-                )
-          }
+          reasons={needsCustomQuote(analysis) ? [] : reasonsNothingFits(options)}
           contact={contact}
           openRequestId={openRequestId}
           onBack={customQuoteOnly ? null : () => goTo(step.id)}

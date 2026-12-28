@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Button, buttonClass, ErrorText } from "@/components/ui";
 import type { LengthUnit } from "@/contracts/cad";
 import { fetchPart, messageOf, requestAnalysis } from "./client";
-import { formatSize, kindName, needsCustomQuote, type PartView } from "./part";
+import { blockingWarnings, formatSize, kindName, needsCustomQuote, type PartView } from "./part";
 import { PartThumbnail } from "./part-thumbnail";
 
 const POLL_MS = 2000;
@@ -65,6 +65,13 @@ export function PartCard({
             <p className="text-sm text-muted">
               {kindName(part.analysis)} · {formatSize(part.analysis, part.analysis.units.used)}
             </p>
+            {blockingWarnings(part.analysis)
+              .slice(0, 1)
+              .map((warning) => (
+                <p key={warning.code} className="text-sm">
+                  {warning.message}
+                </p>
+              ))}
             <UnitSwitch units={part.analysis.units} onChange={analyze} />
           </>
         ) : (

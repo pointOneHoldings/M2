@@ -49,6 +49,8 @@ export function usePrice(
     price: key && answer && "result" in answer ? answer.result : null,
     error: current && "error" in answer ? answer.error : null,
     current,
+    /** No usable input, such as an empty quantity. */
+    idle: key === null,
     retry: () => {
       setAnswer(null);
       setAttempt((count) => count + 1);

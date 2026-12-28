@@ -18,7 +18,7 @@ export default function PartScene(props: SceneProps) {
   return (
     <Canvas
       frameloop="demand"
-      camera={{ position: [0.85, 0.95, 1.05], fov: 40, near: 0.01, far: 20 }}
+      camera={{ position: [0.8, 0.9, 1], fov: 40, near: 0.01, far: 20 }}
       aria-label="3D view of your part. Drag to turn it."
       role="img"
     >
@@ -35,7 +35,7 @@ export default function PartScene(props: SceneProps) {
 
 function Part({ url, color, thicknessScale }: SceneProps) {
   const { scene } = useLoader(GLTFLoader, url);
-  const { geometries, center, longest } = useMemo(() => {
+  const { geometries, center, diagonal } = useMemo(() => {
     scene.updateMatrixWorld(true);
     const geometries: BufferGeometry[] = [];
     scene.traverse((object) => {
@@ -43,17 +43,16 @@ function Part({ url, color, thicknessScale }: SceneProps) {
         geometries.push(object.geometry.clone().applyMatrix4(object.matrixWorld));
     });
     const box = new Box3().setFromObject(scene);
-    const size = box.getSize(new Vector3());
     return {
       geometries,
       center: box.getCenter(new Vector3()),
-      longest: Math.max(size.x, size.y, size.z) || 1,
+      diagonal: box.getSize(new Vector3()).length() || 1,
     };
   }, [scene]);
 
-  // The file has Z up and three.js has Y up. Scaled so the longest side is 1.
+  // The file has Z up and three.js has Y up. Scaled so it fits in view from any side.
   return (
-    <group rotation-x={-Math.PI / 2} scale={1 / longest}>
+    <group rotation-x={-Math.PI / 2} scale={1 / diagonal}>
       <group scale-z={thicknessScale} position={[-center.x, -center.y, -center.z * thicknessScale]}>
         {geometries.map((geometry, index) => (
           <mesh key={index} geometry={geometry}>

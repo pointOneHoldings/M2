@@ -1,0 +1,80 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const file = (name: string, text = "sample") => ({
+  name,
+  mimeType: "application/octet-stream",
+  buffer: Buffer.from(text),
+});
+
+const upload = (page: Page, ...files: ReturnType<typeof file>[]) =>
+  page.getByLabel("Part files").setInputFiles(files);
+
+const card = (page: Page, name: string) => page.getByRole("article", { name });
+
+test("upload a part, configure it and see a live price", async ({ page }) => {
+  await page.goto("/");
+  await upload(page, file("plate.dxf"), file("notes.txt"));
+  await expect(page.getByText("We can read STEP, STP and DXF files.")).toBeVisible();
+  await expect(card(page, "plate")).toContainText("12 × 8 in");
+  await card(page, "plate").getByRole("link", { name: "Configure" }).click();
+
+  await page.getByRole("button", { name: "Continue to material" }).click();
+  await page.getByRole("radio", { name: /Mild steel/ }).check();
+  await page.getByText("1/4 in", { exact: true }).click();
+  const price = page.getByRole("complementary", { name: "Price" });
+  await expect(price).toContainText("each");
+  const single = await price.getByText(/^\$[\d.]+each$/).innerText();
+  await price.getByRole("button", { name: "Set quantity to 10", exact: true }).click();
+  await expect(price.getByText(/for 10, before shipping/)).toBeVisible();
+  expect(await price.getByText(/^\$[\d.]+each$/).innerText()).not.toBe(single);
+
+  await page.getByRole("button", { name: "Continue to services" }).click();
+  await page.getByRole("button", { name: "Continue to finishing" }).click();
+  await expect(page.getByRole("checkbox", { name: "Deburring" })).toBeChecked();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+
+  // The choices are there on the next visit.
+  await page.goto("/parts");
+  await card(page, "plate").getByRole("link", { name: "Configure" }).click();
+  await expect(page.getByRole("radio", { name: "1/4 in" })).toBeChecked();
+});
+
+test("a tube only offers tube", async ({ page }) => {
+  await page.goto("/");
+  await upload(page, file("tube.step"));
+  await card(page, "tube").getByRole("link", { name: "Configure" }).click();
+  await expect(page.getByRole("radio", { name: /Tube cutting/ })).toBeChecked();
+  await page.getByRole("button", { name: "Continue to material" }).click();
+  await page.getByRole("radio", { name: /Mild steel/ }).check();
+  await expect(page.getByRole("radio", { name: /2 × 2 in/ })).toBeChecked();
+});
+
+test("a part we can't price asks for a custom quote, and others can't open it", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await upload(page, file("unsupported.step"));
+  await card(page, "unsupported").getByRole("link", { name: "Get a quote" }).click();
+  await expect(page.getByText("This part is a solid block")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send request" })).toBeVisible();
+
+  const stranger = await browser.newPage();
+  expect((await stranger.goto(page.url()))?.status()).toBe(404);
+  await stranger.close();
+});
+
+test("rename and remove a part in the library", async ({ page }) => {
+  await page.goto("/");
+  await upload(page, file("old name.dxf"));
+  await expect(card(page, "old name")).toContainText("Flat part");
+  await page.goto("/parts");
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByLabel("Part name").fill("new name");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(card(page, "new name")).toBeVisible();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
+});

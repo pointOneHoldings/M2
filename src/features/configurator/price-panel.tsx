@@ -32,7 +32,7 @@ export function PricePanel({
   /** The button that moves on. */
   children: ReactNode;
 }) {
-  const { price, error, current, retry } = live;
+  const { price, error, current, idle, retry } = live;
   return (
     <aside
       aria-label="Price"
@@ -60,10 +60,10 @@ export function PricePanel({
             Try again
           </button>
         </div>
+      ) : idle ? (
+        <p className="text-sm text-muted">Enter a quantity from 1 to 100,000 to see your price.</p>
       ) : price === null ? (
-        <p className="text-sm text-muted">
-          {current ? "" : "Enter a quantity from 1 to 100,000 to see your price."}
-        </p>
+        <p className="text-sm text-muted">Working out your price…</p>
       ) : (
         <div aria-live="polite" aria-busy={!current} className={current ? "" : "opacity-50"}>
           {price.status === "priced" ? (
