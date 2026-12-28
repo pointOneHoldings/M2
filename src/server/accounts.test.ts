@@ -215,3 +215,24 @@ test("every table with an owner is moved when a guest signs in", async () => {
   const owned = rows.map((row) => row.table_name);
   expect(owned).toEqual([...guestTables, carts].map(getTableName).sort());
 });
+
+test("an upload saved while the guest signs in goes to the account", async () => {
+  const guest = await call("/sign-in/anonymous", {});
+  const ownerId: string = guest.data.user.id;
+  let signedUp: ReturnType<typeof signUp> | undefined;
+  await db().transaction(async (tx) => {
+    await tx.insert(files).values({
+      ownerId,
+      name: "late.dxf",
+      purpose: "cad",
+      storageKey: crypto.randomUUID(),
+      contentType: "x/y",
+    });
+    signedUp = signUp("mid-upload@example.com", guest.cookie);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  const { status, data } = await signedUp!;
+  expect(status).toBe(200);
+  expect(await db().select().from(files).where(eq(files.ownerId, data.user.id))).toHaveLength(1);
+  expect(await db().select().from(user).where(eq(user.id, ownerId))).toHaveLength(0);
+});

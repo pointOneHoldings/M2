@@ -74,3 +74,22 @@ test.each([
     });
   },
 );
+
+test("only problems with the file keep the reader's wording", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const error = (code: string, message: string) => ({
+    contractVersion: 1,
+    readerVersion: "1",
+    status: "error",
+    error: { code, message, retryable: code !== "file_empty" },
+  });
+  await reader(422, error("file_empty", "This file has no shapes in it."));
+  expect(await readCadFile(input)).toMatchObject({
+    error: { message: "This file has no shapes in it." },
+  });
+  server?.close();
+  await reader(500, error("download_failed", "GET https://files.example.com returned 403"));
+  expect(await readCadFile(input)).toMatchObject({
+    error: { code: "download_failed", message: expect.stringContaining("isn't available") },
+  });
+});

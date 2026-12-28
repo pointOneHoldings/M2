@@ -3,6 +3,7 @@ import "server-only";
 import {
   CAD_CONTRACT_VERSION,
   cadResponseSchema,
+  type CadErrorCode,
   type CadRequest,
   type CadResponse,
 } from "@/contracts/cad";
@@ -34,7 +35,8 @@ export async function readCadFile(
       cache: "no-store",
     });
     const parsed = cadResponseSchema.safeParse(await response.json());
-    if (parsed.success && !lacksThickness(parsed.data, input.file.format)) return parsed.data;
+    if (parsed.success && !lacksThickness(parsed.data, input.file.format))
+      return forCustomer(parsed.data);
     console.error(
       "CAD reader broke the contract",
       input.requestId,
@@ -57,9 +59,21 @@ function lacksThickness(response: CadResponse, format: CadRequest["file"]["forma
   return sheet && thicknessIn === null && !warnings.some((w) => w.severity === "blocking");
 }
 
-function failure(code: "timeout" | "internal", retryable = true): CadResponse {
+/** The reader words the problems a file has. Its own problems are worded here. */
+function forCustomer(response: CadResponse): CadResponse {
+  if (response.status === "ok" || response.error.code.startsWith("file_")) return response;
+  const { code, message, retryable } = response.error;
+  console.error("CAD reader error", code, message);
+  return failure(code, retryable);
+}
+
+function failure(code: CadErrorCode, retryable = true): CadResponse {
   const what =
-    code === "timeout" ? "This file took too long to read." : "We couldn't read this file.";
+    code === "timeout"
+      ? "This file took too long to measure."
+      : retryable
+        ? "Our file reader isn't available right now."
+        : "We couldn't measure this file.";
   return {
     contractVersion: CAD_CONTRACT_VERSION,
     readerVersion: "none",

@@ -46,7 +46,7 @@ next-env.d.ts
 # local file storage
 /.data/
 
-# python (cad)
+# python (cad-reader)
 __pycache__/
 .venv/
 *.egg-info/
