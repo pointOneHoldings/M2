@@ -176,8 +176,9 @@ export const orderNumbers = pgSequence("order_numbers", { startWith: 1001 });
 export type ShippingChoice = {
   name: string;
   carrier: string;
-  minDays: number;
-  maxDays: number;
+  /** Null for shipping agreed in a custom quote. */
+  minDays: number | null;
+  maxDays: number | null;
 };
 
 export const orders = pgTable(
@@ -207,6 +208,8 @@ export const orders = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
     paidAt: time("paid_at"),
     estimatedShipDate: time("estimated_ship_date"),
+    /** When the customer was sent the "order received" email. */
+    confirmationSentAt: time("confirmation_sent_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -287,9 +290,19 @@ export const shipments = pgTable(
   (t) => [index("shipments_order_idx").on(t.orderId)],
 );
 
-/** Stripe sends some events twice. Insert the event id first and skip it if it's here. */
-export const stripeEvents = pgTable("stripe_events", {
-  id: text("id").primaryKey(),
-  type: text("type").notNull(),
+/** The work we hand to the shop for an order. Made once the order is paid for. */
+export const productionJobs = pgTable("production_jobs", {
+  orderId: uuid("order_id")
+    .primaryKey()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  /** Opens the job sheet and its files without an account. Treat it as a password. */
+  accessToken: text("access_token")
+    .notNull()
+    .unique()
+    .default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
+  sentTo: text("sent_to"),
+  sentAt: time("sent_at"),
+  /** Why the last try to send it failed. */
+  error: text("error"),
   createdAt: createdAt(),
 });

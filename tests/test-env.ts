@@ -13,4 +13,6 @@ export const testEnv = {
   CAD_READER_URL: "",
   EMAIL_DRIVER: "log",
   EMAIL_FROM: "test@example.com",
+  PAYMENT_DRIVER: "local",
+  SHOP_EMAIL: "shop@example.com",
 };

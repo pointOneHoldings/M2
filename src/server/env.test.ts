@@ -11,6 +11,10 @@ const live = {
   CAD_READER_SECRET: "a-real-secret",
   EMAIL_DRIVER: "resend",
   RESEND_API_KEY: "key",
+  PAYMENT_DRIVER: "stripe",
+  STRIPE_SECRET_KEY: "key",
+  STRIPE_WEBHOOK_SECRET: "secret",
+  STRIPE_TAX: "on",
 };
 
 test("accepts a complete production setup, and stand-ins when they are allowed", () => {
@@ -24,6 +28,8 @@ test.each([
   ["STORAGE_DRIVER", "local"],
   ["ALLOW_STAND_INS", "true"],
   ["EMAIL_DRIVER", "log"],
+  ["PAYMENT_DRIVER", "local"],
+  ["STRIPE_WEBHOOK_SECRET", ""],
   ["CAD_READER_URL", ""],
   ["APP_URL", "http://localhost:3000"],
   ["AUTH_SECRET", "local-development-only-change-me-please"],

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { quantitySchema } from "@/contracts/configuration";
-import { getCartItem } from "@/features/cart/queries";
+import { getCartItem } from "@/features/cart";
 import { Configurator } from "@/features/configurator/configurator";
 import { CustomQuoteForm } from "@/features/configurator/custom-quote-form";
 import { latestQuoteRequest } from "@/features/configurator/queries";
