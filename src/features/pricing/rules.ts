@@ -159,14 +159,19 @@ function noStockFits(
   );
   // Different materials can fail for different reasons. Then no one reason is the answer.
   const code = codes.size === 1 ? [...codes][0] : "not_offered";
+  // Only the stock that matches the file was compared, so the reason says so.
+  const materials =
+    analysis.kind === "tube"
+      ? "our tubes in this shape and size"
+      : `our materials${analysis.thicknessIn === null ? "" : " in this thickness"}`;
   const messages: Partial<Record<ConfigurationIssueCode, string>> = {
     thickness_mismatch: `We don't stock sheet that is ${inches(analysis.thicknessIn ?? 0)} in thick.`,
     profile_mismatch: "We don't stock tube in this shape, size and wall.",
-    too_large: "This part is larger than we can cut from any of our materials.",
-    too_small: "This part is smaller than we can cut from any of our materials.",
-    hole_too_small: "The smallest cutout is too small for all of our materials.",
-    bend_not_available: "We can't make these bends in any of our materials.",
-    bend_too_long: "The longest bend is too long for all of our materials.",
+    too_large: `This part is larger than we can cut from any of ${materials}.`,
+    too_small: `This part is smaller than we can cut from any of ${materials}.`,
+    hole_too_small: `The smallest cutout is too small for all of ${materials}.`,
+    bend_not_available: `We can't make these bends in any of ${materials}.`,
+    bend_too_long: `The longest bend is too long for all of ${materials}.`,
   };
   return issue(
     code,
@@ -205,9 +210,11 @@ export function checkStock(
 
 /** Whether every bend has an angle and direction, and the customer's agree with the file's. */
 export function checkBends(analysis: PartAnalysis, configuration: PartConfiguration) {
-  if (analysis.kind !== "bent" || configuration.process !== "sheet") return [];
+  if (configuration.process !== "sheet") return [];
   const problem = (message: string) => [issue("bend_angle_missing", message, "fix")];
   const chosen = configuration.bends;
+  if (analysis.kind !== "bent")
+    return chosen?.length ? problem("This part has no bends to set.") : [];
   const complete = chosen
     ? chosen.length === analysis.bends.length
     : analysis.bends.every((bend) => bend.angleDeg !== null && bend.direction !== null);

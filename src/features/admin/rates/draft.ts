@@ -36,8 +36,8 @@ function rows<F extends FieldSet>(
   return z.record(key, row);
 }
 
-const percent = (label: string, max: number) =>
-  numberText(label, { max }).transform((value) => value / 100);
+const percent = (label: string, max: number, decimals: number) =>
+  numberText(label, { max, decimals }).transform((value) => value / 100);
 const toCents = (dollars: number) => Math.round(dollars * 100);
 const MAX_ORDER = 10_000_000;
 
@@ -47,27 +47,36 @@ export const rateDraftSchema = z
     placeholder: z.boolean(),
     /** Such as `1, 2, 10`. */
     breaks: z.string().transform((text, ctx) => {
+      // `1, 10, 2,500` could mean 2500, or 2 and 500.
+      if (/\d,\d{3}(?!\d)/.test(text)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Put a space after each comma, and write 2,500 as 2500",
+        });
+        return z.NEVER;
+      }
       const parsed = z
-        .array(numberText("Each quantity", { min: 1, max: 100_000, integer: true }))
+        .array(numberText("Each quantity", { min: 1, max: 100_000, decimals: 0 }))
         .max(20, "Show at most 20 quantities")
         .safeParse(text.split(/[\s,]+/).filter(Boolean));
       if (parsed.success) return parsed.data;
       ctx.addIssue({ code: "custom", message: parsed.error.issues[0].message });
       return z.NEVER;
     }),
-    margin: percent("Margin", 95),
-    waste: percent("Waste allowance", 1000),
-    minOrder: numberText("Minimum order", { max: MAX_ORDER }).transform(toCents),
-    reviewOrder: optionalNumberText("Review orders from", { max: MAX_ORDER }).transform((value) =>
-      value === null ? null : toCents(value),
-    ),
-    productionDays: numberText("Production days", { min: 1, max: 365, integer: true }),
-    quoteValidDays: numberText("Prices valid for", { min: 1, max: 365, integer: true }),
+    margin: percent("Margin", 95, 3),
+    waste: percent("Waste allowance", 1000, 1),
+    minOrder: numberText("Minimum order", { max: MAX_ORDER, decimals: 2 }).transform(toCents),
+    reviewOrder: optionalNumberText("Review orders from", {
+      max: MAX_ORDER,
+      decimals: 2,
+    }).transform((value) => (value === null ? null : toCents(value))),
+    productionDays: numberText("Production days", { min: 1, max: 365, decimals: 0 }),
+    quoteValidDays: numberText("Prices valid for", { min: 1, max: 365, decimals: 0 }),
     discounts: z
       .array(
         z.object({
-          minQuantity: numberText("Quantity", { min: 2, max: 100_000, integer: true }),
-          discount: percent("Discount", 95),
+          minQuantity: numberText("Quantity", { min: 2, max: 100_000, decimals: 0 }),
+          discount: percent("Discount", 95, 3),
         }),
       )
       .max(20),
@@ -80,11 +89,16 @@ export const rateDraftSchema = z
         problem("maxLengthIn", "Max length must be at least the min length");
       if (row.maxWidthIn < row.minWidthIn)
         problem("maxWidthIn", "Max width must be at least the min width");
-      const limits = ["maxBendLengthIn", "maxBendAngleDeg", "maxBendRadiusIn"] as const;
+      const others = [
+        "bendSetup",
+        "maxBendLengthIn",
+        "maxBendAngleDeg",
+        "maxBendRadiusIn",
+      ] as const;
       if (row.bendEach !== null) {
-        for (const limit of limits)
-          if (row[limit] === null) problem(limit, `${SHEET_FIELDS[limit].label} is missing`);
-      } else if (row.bendSetup || limits.some((limit) => row[limit] !== null)) {
+        for (const field of others)
+          if (row[field] === null) problem(field, `${SHEET_FIELDS[field].label} is missing`);
+      } else if (others.some((field) => row[field] !== null)) {
         problem("bendEach", "Bend is blank, so clear the other bend boxes too, or fill it in");
       }
     }),
@@ -99,13 +113,13 @@ export const rateDraftSchema = z
           .object({
             name: z.string().trim().min(1, "Give the method a name").max(60),
             carrier: z.string().trim().min(1, "Name the carrier").max(60),
-            base: numberText("Base price", { max: 100_000 }).transform(toCents),
-            perLb: numberText("Price per lb", { max: 100_000 }).transform(toCents),
-            minDays: numberText("Fastest days", { max: 365, integer: true }),
-            maxDays: numberText("Slowest days", { max: 365, integer: true }),
-            maxWeightLb: numberText("Max weight", { max: 100_000 }),
-            maxLengthIn: numberText("Max length", { max: 10_000 }),
-            maxLengthPlusGirthIn: numberText("Max length plus girth", { max: 10_000 }),
+            base: numberText("Base price", { max: 100_000, decimals: 2 }).transform(toCents),
+            perLb: numberText("Price per lb", { max: 100_000, decimals: 2 }).transform(toCents),
+            minDays: numberText("Fastest days", { max: 365, decimals: 0 }),
+            maxDays: numberText("Slowest days", { max: 365, decimals: 0 }),
+            maxWeightLb: numberText("Max weight", { max: 100_000, decimals: 2 }),
+            maxLengthIn: numberText("Max length", { max: 10_000, decimals: 4 }),
+            maxLengthPlusGirthIn: numberText("Max length plus girth", { max: 10_000, decimals: 4 }),
           })
           .refine((method) => method.maxDays >= method.minDays, {
             message: "Slowest days can't be fewer than fastest days",

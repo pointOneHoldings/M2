@@ -82,7 +82,7 @@ test("an answer gives the customer a price to buy, and can be replaced", async (
   expect(await countOpenRequests()).toBe(1);
   expect(await getMyRequest(requestId, "owner")).toMatchObject({ status: "new", quote: null });
   expect(await answerRequest(requestId, answer)).toEqual({
-    sent: { email: "sam@example.com", partName: "Bracket" },
+    sent: { email: "sam@example.com", partName: "Bracket", seen: await seenNow() },
   });
   const mine = await getMyRequest(requestId, "owner");
   expect(mine).toMatchObject({
@@ -128,8 +128,11 @@ test("the customer sees why we declined", async () => {
 test("a note marks a new request as in review, but doesn't reopen an old one", async () => {
   await saveNote(requestId, "Ask about the radius");
   expect((await listRequests("open"))[0].status).toBe("in_review");
+  // So an answer being written when the note was saved can still be sent.
+  expect(await seenNow()).toBe(answer.seen);
   await declineRequest(requestId, { reply: "No", seen: await seenNow() });
   await saveNote(requestId, "Too thick");
+  expect(await answerRequest(requestId, answer)).toHaveProperty("error");
   expect((await listRequests("declined"))[0].status).toBe("declined");
 });
 

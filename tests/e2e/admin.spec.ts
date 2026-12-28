@@ -80,6 +80,8 @@ test("change rates, then answer a custom quote", async ({ page, browser }) => {
 
   await page.goto("/admin/quotes");
   await page.getByRole("link", { name: /Odd bracket/ }).click();
+  const colleague = await page.context().newPage();
+  await colleague.goto(`/admin/quotes/${request.id}`);
   await page.getByLabel("What the price includes").fill("Titanium grade 5, 1/4 in");
   await page.getByLabel("Weight (lb)").fill("2.5");
   for (const side of ["Length", "Width", "Height"]) await page.getByLabel(`${side} (in)`).fill("4");
@@ -92,5 +94,27 @@ test("change rates, then answer a custom quote", async ({ page, browser }) => {
   expect(await emailTo(email, "Your price for Odd bracket")).toContain(`/quotes/${request.id}`);
   await customer.reload();
   await expect(customer.getByText("$100.00, before shipping and any tax")).toBeVisible();
+
+  // Saving a note refreshes the colleague's page, but what they typed is still about the old one.
+  await colleague.getByLabel("Private note").fill("Checked the radius");
+  await colleague.getByRole("button", { name: "Save note" }).click();
+  await expect(colleague.getByRole("heading", { name: "Price sent" })).toBeVisible();
+  await colleague.getByLabel("What the price includes").fill("Steel");
+  await colleague.getByLabel("Weight (lb)").fill("1");
+  for (const side of ["Length", "Width", "Height"])
+    await colleague.getByLabel(`${side} (in)`).fill("4");
+  await colleague.getByLabel("Price for one part").fill("10");
+  await colleague.getByRole("button", { name: "Send price" }).click();
+  await colleague.getByRole("button", { name: "Yes, send it" }).click();
+  await expect(colleague.getByText("Something changed since you opened this page")).toBeVisible();
+
+  // The admin who sent the price can send another from the same page.
+  await page.getByLabel("Price for one part").fill("30");
+  await page.getByRole("button", { name: "Send price" }).click();
+  await page.getByRole("button", { name: "Yes, send it" }).click();
+  await expect(page.getByText("$30.00 each for 4, $120.00 in total")).toBeVisible();
+  await customer.reload();
+  await expect(customer.getByText("$120.00, before shipping and any tax")).toBeVisible();
+
   expect((await customer.goto(`/admin/quotes/${request.id}`))?.status()).toBe(404);
 });
