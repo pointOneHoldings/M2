@@ -228,11 +228,11 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
                   .
                 </>
               ) : (
-                "There’s no suggested price, because the part wasn’t fully measured or they didn’t choose a material you have rates for."
+                "There’s no suggested price. The part wasn’t fully measured, or your rates don’t cover what they chose."
               )}
             </p>
             {part.status === "ready" || part.status === "failed" ? (
-              <AnswerForm key={target.seen} {...target} defaults={defaults} />
+              <AnswerForm {...target} defaults={defaults} />
             ) : (
               <p className="text-sm text-muted">
                 This part is being measured. Reload the page in a minute.

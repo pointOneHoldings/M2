@@ -51,7 +51,9 @@ test("a guest orders a part, and an admin sees it through to delivery", async ({
   const shop = await (await browser.newContext()).newPage();
   const job = await latestEmail("shop@example.com", new RegExp("Job \\d+ is ready"));
   await shop.goto(job.match(/http\S+\/jobs\/\S+/)![0]);
-  await expect(shop.getByRole("link", { name: "Download Base plate.dxf" })).toBeVisible();
+  const download = shop.waitForEvent("download");
+  await shop.getByRole("link", { name: "Download Base plate.dxf" }).click();
+  expect((await download).suggestedFilename()).toBe("Base plate.dxf");
   await expect(shop.getByText("Mild steel A36, 1/4 in · Deburring")).toBeVisible();
   await expect(shop.getByRole("main")).not.toContainText("$");
 

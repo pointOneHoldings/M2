@@ -13,7 +13,7 @@ const checkbox = z
   .literal("on")
   .nullish()
   .transform((value) => value === "on");
-const position = numberText("Position in the list", { max: 1000, integer: true });
+const position = numberText("Position in the list", { max: 1000, decimals: 0 });
 
 /** `Mild steel, A36` becomes `mild-steel-a36`. */
 export const slug = (value: string) =>
@@ -28,12 +28,12 @@ export const materialSchema = z.object({
   name: text("Name", 60),
   grade: text("Grade", 60),
   description: z.string().trim().max(300, "Keep the description under 300 characters"),
-  densityLbPerCuIn: numberText("Density", { min: 0.001, max: 1 }),
+  densityLbPerCuIn: numberText("Density", { min: 0.001, max: 1, decimals: 5 }),
   sortOrder: position,
   active: checkbox,
 });
 
-const inches = (label: string, max: number) => numberText(label, { min: 0.001, max });
+const inches = (label: string, max: number) => numberText(label, { min: 0.001, max, decimals: 4 });
 
 export const sheetSchema = z.object({
   thicknessIn: inches("Thickness", 6),

@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import type { Address } from "@/contracts/address";
 import { Button, Card, ErrorText, Field } from "@/components/ui";
-import type { ShippingOption } from "@/features/cart/shipping";
+import type { ShippingOption } from "@/features/cart";
 import { formatCents, formatDate } from "@/lib/format";
 import { checkOut } from "./actions";
 import { addBusinessDays } from "./dates";

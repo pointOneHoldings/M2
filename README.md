@@ -9,9 +9,9 @@ You need Node 22, pnpm and Postgres.
 ```sh
 pnpm install
 cp .env.example .env.local
-docker compose up -d     # or use your own Postgres and change DATABASE_URL
-pnpm db:setup            # tables and a starter catalog with made-up rates
-pnpm dev                 # http://localhost:3000
+docker compose up -d --wait  # or use your own Postgres and change DATABASE_URL
+pnpm db:setup                # tables and a starter catalog with made-up rates
+pnpm dev                     # http://localhost:3000
 ```
 
 Nothing else needs an account. Files go to `.data/files`, emails to `.data/outbox`, and CAD measurements come from samples until `CAD_READER_URL` points at the Python reader.

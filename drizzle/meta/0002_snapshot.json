@@ -1,6 +1,6 @@
 {
-  "id": "4ca9dcf8-757f-4d5b-97ad-f0946e64dbbb",
-  "prevId": "fc06c1e5-b69e-44f0-bf49-d3e0dc328738",
+  "id": "e97b3f6c-b47d-4f0b-a9de-17a5ab617a29",
+  "prevId": "51791814-c889-4171-8c67-2e32be037913",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -636,7 +636,7 @@
         },
         "rate_cards_days": {
           "name": "rate_cards_days",
-          "value": "\"rate_cards\".\"production_days\" > 0 and \"rate_cards\".\"quote_valid_days\" > 0"
+          "value": "\"rate_cards\".\"production_days\" > 0 and \"rate_cards\".\"quote_valid_days\" between 1 and 60"
         }
       },
       "isRLSEnabled": false

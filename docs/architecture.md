@@ -4,21 +4,21 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 
 ## Folders
 
-| Folder                 | What goes there                                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/app`              | Pages and routes. Keep them thin.                                                                          |
-| `src/features/<name>`  | A feature's components, actions and queries: `parts`, `configurator`, `pricing`, `cart`, `orders`, `admin` |
-| `src/contracts`        | Types that cross a boundary: between features, into jsonb columns, or to the CAD reader                    |
-| `src/db`               | Tables and starter data                                                                                    |
-| `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                  |
-| `src/components`       | Interface pieces used by more than one feature                                                             |
-| `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                              |
-| `cad`                  | The Python CAD reader                                                                                      |
+| Folder                 | What goes there                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/app`              | Pages and routes. Keep them thin.                                                                                           |
+| `src/features/<name>`  | A feature's components, actions and queries: `parts`, `configurator`, `pricing`, `custom-quotes`, `cart`, `orders`, `admin` |
+| `src/contracts`        | Types that cross a boundary: between features, into jsonb columns, or to the CAD reader                                     |
+| `src/db`               | Tables and starter data                                                                                                     |
+| `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                                   |
+| `src/components`       | Interface pieces used by more than one feature                                                                              |
+| `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                                               |
+| `cad-reader`           | The Python CAD reader                                                                                                       |
 
 ## Building a feature
 
 - **Next.js 16** differs from older versions. Read `node_modules/next/dist/docs/` first.
-- **Who is asking:** use `src/server/session.ts`. Filter every query by owner, in the query itself. A layout doesn't protect the actions beneath it, so call `requireAdmin()` in each admin query and action.
+- **Who is asking:** use `src/server/session.ts`. Filter every query by owner, in the query itself. A layout doesn't protect the actions beneath it, so call `requireAdmin()` in each admin page and action, before any admin query.
 - **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. Start all of a drop's uploads in one request: a new visitor's parallel requests would each make a separate guest. A new table with an owner must be added there.
 - **Input:** parse it with Zod in every action and route.
 - **Settings:** read them with `env()`, never `process.env`, and add new ones to `.env.example`.
@@ -51,31 +51,14 @@ All the types are in `src/contracts/pricing.ts`.
 
 ## What features give each other
 
-Other code uses only these. Server functions come from `src/features/<name>/index.ts`, and server actions from its `actions.ts`.
+A feature exports what others may use from `src/features/<name>/index.ts`, and its server actions from `actions.ts`. Other code imports nothing else. The code there is the agreement, so the type checker catches a mismatch.
 
-```ts
-// pricing
-priceConfiguration(input: { partId: string; ownerId: string; configuration: PartConfiguration; quantity: number }): Promise<PriceResult>
-/** Works the price out again. Never accepts one from the browser. */
-saveQuote(input: /* the same */): Promise<{ quote: SavedQuote } | { issues: ConfigurationIssue[] }>
-/** What's on offer, checked against this part. Safe for the browser. */
-getPartOptions(input: { partId: string; ownerId: string }): Promise<PartOptions | null>
-getActiveRateCard(): Promise<RateCard | null> // server only: it holds the margin
-describeConfiguration(configuration: QuotedConfiguration): Promise<{ material: string; services: string[] }>
-
-// parts
-getPart(input: { partId: string; ownerId: string }): Promise<Part | null>
-
-// cart actions, for the current visitor
-addToCart(input: { partId: string; configuration: PartConfiguration; quantity: number; replaceItemId?: string; measuredAt?: string }): Promise<{ ok: true } | { ok: false; issues: ConfigurationIssue[] }>
-addQuoteToCart(quoteId: string): Promise<{ ok: true } | { ok: false; message: string }> // for an answered custom quote
-// cart
-getCartItem(itemId: string): Promise<SavedQuote | null> // so the configurator can edit a cart line
-
-// custom-quotes
-/** Emails the admins. Call it once the request is saved. Never throws. */
-announceRequest(requestId: string): Promise<void>
-```
+| Feature         | Gives                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pricing`       | A price for a configuration, saving a quote (it works the price out again, never trusting the browser), and the rate card in force. That card holds the margin, so it stays on the server. |
+| `parts`         | A part, if it belongs to the person asking                                                                                                                                                 |
+| `custom-quotes` | Asking for a custom quote, the admin's answers, and telling the admins about a saved request                                                                                               |
+| `cart`          | Putting a part or an answered custom quote in the visitor's cart, and reading a cart line so it can be edited                                                                              |
 
 Answering a custom quote saves a `quotes` row with `source: "custom"` directly, because `saveQuote` only knows the rates.
 

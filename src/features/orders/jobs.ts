@@ -132,7 +132,7 @@ export type Job = NonNullable<Awaited<ReturnType<typeof getJob>>>;
 
 export async function getJobFile(accessToken: string, itemId: string) {
   const [file] = await db()
-    .select({ storageKey: files.storageKey })
+    .select({ storageKey: files.storageKey, name: files.name })
     .from(productionJobs)
     .innerJoin(orders, eq(orders.id, productionJobs.orderId))
     .innerJoin(orderItems, eq(orderItems.orderId, orders.id))

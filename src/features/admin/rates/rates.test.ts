@@ -82,6 +82,9 @@ test("mistakes are named where they were made", () => {
   expect(errorsOf(draft)).toEqual({});
   expect(errorsOf({ ...draft, margin: "100" })).toHaveProperty("margin");
   expect(errorsOf({ ...draft, breaks: "1, two" })).toHaveProperty("breaks");
+  expect(errorsOf({ ...draft, breaks: "1, 10, 2,500" })).toHaveProperty("breaks");
+  expect(errorsOf({ ...draft, breaks: "1,10,2500" })).toEqual({});
+  expect(withRow({ bendSetup: "" })).toHaveProperty([`sheets.${id}.values.bendSetup`]);
   expect(withRow({ maxBendAngleDeg: "" })).toHaveProperty([`sheets.${id}.values.maxBendAngleDeg`]);
   expect(errorsOf({ ...draft, minOrder: "" })).toHaveProperty("minOrder");
   for (const typo of ["1,5", "-1", "abc", "1e3", ".", "NaN", "Infinity", ""]) {
@@ -100,6 +103,15 @@ test("mistakes are named where they were made", () => {
       maxBendRadiusIn: "",
     }),
   ).toEqual({});
+});
+
+test("more decimals than we keep are refused, not rounded away", () => {
+  const [method] = draft.shipping;
+  const perLb = (value: string) => errorsOf({ ...draft, shipping: [{ ...method, perLb: value }] });
+  expect(perLb("0.55")).toEqual({});
+  expect(perLb("0.004")).toEqual({ "shipping.0.perLb": expect.stringContaining("2 decimal") });
+  expect(errorsOf({ ...draft, waste: "12.5" })).toEqual({});
+  expect(errorsOf({ ...draft, waste: "12.25" })).toHaveProperty("waste");
 });
 
 test("a discount can't sell below cost", () => {

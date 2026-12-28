@@ -73,7 +73,7 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
         </>
       ) : request.status === "declined" ? (
         <>
-          <p className="mt-4">We can’t make this part.</p>
+          <p className="mt-4">We aren’t able to quote this part.</p>
           <p className="mt-4 text-sm whitespace-pre-wrap">{request.reply}</p>
         </>
       ) : (
