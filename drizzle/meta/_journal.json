@@ -5,29 +5,22 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1798435488723,
+      "when": 1798435949189,
       "tag": "0000_foundation",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1798435696308,
+      "when": 1798436376771,
       "tag": "0001_pricing_admin",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "7",
-      "when": 1798435841251,
+      "when": 1798436472671,
       "tag": "0002_production_jobs",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1798436101113,
-      "tag": "0003_analysis_run",
       "breakpoints": true
     }
   ]

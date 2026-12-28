@@ -1,1 +1,0 @@
-ALTER TABLE "parts" ADD COLUMN "analysis_started_at" timestamp with time zone;
