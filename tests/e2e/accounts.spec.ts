@@ -34,7 +34,7 @@ test("create an account, sign out, reset the password and sign in", async ({ pag
   await page.goto(link);
   await page.getByLabel("New password").fill("second password");
   await page.getByRole("button", { name: "Save password" }).click();
-  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("status")).toContainText("new password is saved");
 
   await signIn(page, email, "first password");
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
