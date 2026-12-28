@@ -82,7 +82,7 @@ export async function reorder(orderId: string): Promise<ReorderResult> {
         .innerJoin(orders, eq(orders.id, orderItems.orderId))
         .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
         .where(and(eq(orders.id, id), eq(orders.ownerId, user.id)))
-        .orderBy(orderItems.id)
+        .orderBy(orderItems.partName, orderItems.id)
     : [];
   const result: ReorderResult = { added: 0, skipped: [] };
   for (const { item, source } of items) {

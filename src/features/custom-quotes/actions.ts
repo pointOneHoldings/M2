@@ -30,7 +30,11 @@ async function notify(email: Email, done: string): Promise<FormResult> {
 
 const paragraphs = (...lines: (string | false)[]) => lines.filter(Boolean).join("\n\n");
 
-export async function sendAnswer(requestId: string, form: FormData): Promise<FormResult> {
+/** `seen` lets the same form send another price without reloading the page. */
+export async function sendAnswer(
+  requestId: string,
+  form: FormData,
+): Promise<FormResult & { seen?: string }> {
   await requireAdmin();
   const id = z.uuid().parse(requestId);
   const parsed = answerSchema.safeParse(Object.fromEntries(form));
@@ -38,9 +42,9 @@ export async function sendAnswer(requestId: string, form: FormData): Promise<For
   const answer = parsed.data;
   const result = await answerRequest(id, answer);
   if ("error" in result) return result;
-  const { email, partName } = result.sent;
+  const { email, partName, seen } = result.sent;
   const { quantity, unitPriceCents, shippingCents, validDays } = answer;
-  return notify(
+  const sent = await notify(
     {
       to: email,
       subject: `Your price for ${partName}`,
@@ -54,6 +58,7 @@ export async function sendAnswer(requestId: string, form: FormData): Promise<For
     },
     "Price saved.",
   );
+  return { ...sent, seen };
 }
 
 export async function sendDecline(requestId: string, form: FormData): Promise<FormResult> {
@@ -69,7 +74,7 @@ export async function sendDecline(requestId: string, form: FormData): Promise<Fo
       to: email,
       subject: `About your request for ${partName}`,
       text: paragraphs(
-        `Thanks for asking us about ${partName}. We can't make this one.`,
+        `Thanks for asking us about ${partName}. We aren't able to quote it.`,
         parsed.data.reply,
         siteConfig.name,
       ),

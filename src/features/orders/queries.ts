@@ -14,7 +14,7 @@ async function withDetails(order: typeof orders.$inferSelect) {
     .innerJoin(parts, eq(parts.id, orderItems.partId))
     .leftJoin(files, eq(files.id, parts.svgFileId))
     .where(eq(orderItems.orderId, order.id))
-    .orderBy(asc(orderItems.id));
+    .orderBy(asc(orderItems.partName), asc(orderItems.id));
   const events = await db()
     .select()
     .from(orderEvents)

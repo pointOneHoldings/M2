@@ -71,13 +71,17 @@ export async function getRequest(id: string) {
   };
 }
 
-/** Changes when the request or the part does, so an answer to an older version is refused. */
+/**
+ * Changes when the request is answered or the part is measured again, so an answer written before
+ * that is refused. A private note doesn't change it.
+ */
 export const versionOf = (
-  request: Pick<typeof customQuoteRequests.$inferSelect, "updatedAt">,
+  request: Pick<typeof customQuoteRequests.$inferSelect, "status" | "quoteId">,
   part: Pick<typeof parts.$inferSelect, "analyzedAt">,
-) => `${request.updatedAt.toISOString()} ${part.analyzedAt?.toISOString()}`;
+) => `${request.status === "declined"} ${request.quoteId} ${part.analyzedAt?.toISOString()}`;
 
-type Sent = { email: string; partName: string };
+/** `seen` is the version that this change made. */
+type Sent = { email: string; partName: string; seen: string };
 type Outcome = { sent: Sent } | { error: string };
 
 /** Locks a request and its part, and hands them over if nobody has changed either. */
@@ -102,7 +106,14 @@ async function changeRequest(
     if (versionOf(request, part) !== seen)
       return { error: "Something changed since you opened this page. Reload it and look again." };
     const problem = await change(tx, request, part);
-    return problem ?? { sent: { email: request.contactEmail, partName: part.name } };
+    if (problem) return problem;
+    const [changed] = await tx
+      .select()
+      .from(customQuoteRequests)
+      .where(eq(customQuoteRequests.id, requestId));
+    return {
+      sent: { email: request.contactEmail, partName: part.name, seen: versionOf(changed, part) },
+    };
   });
 }
 

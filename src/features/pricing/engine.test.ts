@@ -310,6 +310,10 @@ test("bending limits", () => {
   expect(issues(open, onSheet(EIGHTH, { bends: folded }), 1, catalog())).toEqual([
     "bend_not_available:custom_quote",
   ]);
+  // Nobody would be charged for a bend the file doesn't have.
+  expect(issues(read(flat), onSheet(QUARTER, { bends }), 1, catalog())).toEqual([
+    "bend_angle_missing:fix",
+  ]);
   // The file already says 90 up, so the customer can't ask for something else.
   expect(priced(read(bent), onSheet(EIGHTH, { bends }), 1, catalog()).status).toBe("priced");
   for (const other of [

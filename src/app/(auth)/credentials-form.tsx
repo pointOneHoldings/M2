@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, ErrorText, Field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
@@ -23,7 +22,6 @@ export function CredentialsForm({
   next: string;
   notice?: string;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const creating = mode === "sign-up";
@@ -49,8 +47,8 @@ export function CredentialsForm({
         setPending(false);
         return;
       }
-      router.push(next);
-      router.refresh();
+      // A full page load, so nothing from before signing in stays on screen or in the cache.
+      window.location.assign(next);
     } catch {
       setError("We couldn't reach the store. Check your connection and try again.");
       setPending(false);

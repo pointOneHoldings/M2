@@ -1,7 +1,7 @@
 /** Pieces shown to both the customer and the admin. */
 import { Card } from "@/components/ui";
 import type { Address } from "@/contracts/address";
-import { PartPicture } from "@/features/cart/part-picture";
+import { PartPicture } from "@/features/cart";
 import { formatCents, formatDate } from "@/lib/format";
 import type { OrderDetails } from "./queries";
 import { shippingName, trackingUrl } from "./status";

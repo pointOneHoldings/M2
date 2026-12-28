@@ -1,7 +1,10 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { partAnalysisSchema, type PartAnalysis } from "@/contracts/cad";
 import type { PartConfiguration } from "@/contracts/configuration";
 import { cartItems, carts, db, files, parts, quotes, rateCards, sheetStock } from "@/db";
+import { testEnv } from "./test-env";
 import flat from "../contracts/cad-reader/examples/response.flat-dxf.json" with { type: "json" };
 
 export const flatAnalysis = partAnalysisSchema.parse(flat.analysis);
@@ -51,9 +54,18 @@ export async function steelPlate(): Promise<PartConfiguration> {
   };
 }
 
+/** Something to download, where the local storage keeps it. */
+async function localFile(key: string) {
+  const file = path.join(testEnv.LOCAL_STORAGE_DIR, key);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, "sample");
+}
+
 /** Puts a part in the cart at $30 each, without going through the configurator. */
 export async function addToCartDirectly(ownerId: string, name: string, quantity: number) {
   const part = await addMeasuredPart(ownerId, name);
+  const [file] = await db().select().from(files).where(eq(files.id, part.sourceFileId));
+  await localFile(file.storageKey);
   const [card] = await db().select().from(rateCards);
   const [quote] = await db()
     .insert(quotes)

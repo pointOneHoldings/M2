@@ -1,17 +1,19 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { cartItems, carts, customQuoteRequests, db, files, orders, parts } from "@/db";
+import { cartItems, carts, customQuoteRequests, db, files, orders, parts, user } from "@/db";
 
 /** Tables whose rows simply change owner. Carts are merged below. */
 export const guestTables = [files, parts, orders, customQuoteRequests];
 
 /**
- * Gives a guest's work to the account they just signed in to. Better Auth deletes the guest
- * afterwards, which the database refuses while anything still belongs to them: a new table
- * with an owner has to be added here.
+ * Gives a guest's work to the account they just signed in to, then deletes the guest. The
+ * database refuses the deletion while anything still belongs to them, so a new table with an
+ * owner has to be added here.
  */
 export async function moveGuestData({ guestId, userId }: { guestId: string; userId: string }) {
   if (guestId === userId) return;
   await db().transaction(async (tx) => {
+    // Waits for uploads already being saved. Later ones fail, rather than going to a lost guest.
+    await tx.select().from(user).where(eq(user.id, guestId)).for("update");
     for (const table of guestTables) {
       await tx.update(table).set({ ownerId: userId }).where(eq(table.ownerId, guestId));
     }
@@ -42,5 +44,6 @@ export async function moveGuestData({ guestId, userId }: { guestId: string; user
       await tx.delete(carts).where(eq(carts.id, from.id));
     }
     await tx.update(carts).set({ ownerId: userId }).where(eq(carts.ownerId, guestId));
+    await tx.delete(user).where(and(eq(user.id, guestId), eq(user.isAnonymous, true)));
   });
 }

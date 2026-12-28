@@ -1,19 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, ErrorText } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
-  const router = useRouter();
   const [failed, setFailed] = useState(false);
 
   async function signOut() {
     const result = await authClient.signOut().catch(() => null);
     if (!result || result.error) return setFailed(true);
-    router.push("/");
-    router.refresh();
+    // A full page load, so the last person's pages don't stay in the cache.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/");
   }
 
   return (

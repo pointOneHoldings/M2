@@ -228,7 +228,7 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
                   .
                 </>
               ) : (
-                "There’s no suggested price, because the part wasn’t fully measured or they didn’t choose a material you have rates for."
+                "There’s no suggested price. The part wasn’t fully measured, or your rates don’t cover what they chose."
               )}
             </p>
             {part.status === "ready" || part.status === "failed" ? (

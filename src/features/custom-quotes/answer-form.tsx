@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Field } from "@/components/ui";
 import { ActionForm } from "@/features/admin/action-form";
 import { TextArea } from "@/features/admin/fields";
@@ -29,6 +30,15 @@ export function AnswerForm({
   seen,
   defaults,
 }: Target & { defaults: AnswerDefaults }) {
+  // Belongs to what the boxes hold, so it doesn't follow the page when something else refreshes it.
+  const [answering, setAnswering] = useState(seen);
+
+  async function send(form: FormData) {
+    const result = await sendAnswer(requestId, form);
+    if (result.seen) setAnswering(result.seen);
+    return result;
+  }
+
   function confirm(form: FormData) {
     const number = (name: string) => Number(String(form.get(name)).replace(/[$,\s]/g, ""));
     const count = number("quantity");
@@ -50,12 +60,8 @@ export function AnswerForm({
   );
 
   return (
-    <ActionForm
-      action={sendAnswer.bind(null, requestId)}
-      submitLabel="Send price"
-      confirm={confirm}
-    >
-      <input type="hidden" name="seen" value={seen} />
+    <ActionForm action={send} submitLabel="Send price" confirm={confirm}>
+      <input type="hidden" name="seen" value={answering} />
       <TextArea
         label="What the price includes"
         name="description"
@@ -106,11 +112,11 @@ export function DeclineForm({ requestId, contactEmail, seen }: Target) {
       action={sendDecline.bind(null, requestId)}
       submitLabel="Decline"
       variant="secondary"
-      confirm={() => `Email ${contactEmail} that you can't make this part?`}
+      confirm={() => `Email ${contactEmail} that you can't quote this part?`}
     >
       <input type="hidden" name="seen" value={seen} />
       <TextArea
-        label="Why you can’t make it"
+        label="Why you can’t quote it"
         name="reply"
         required
         maxLength={2000}
