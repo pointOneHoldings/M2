@@ -45,14 +45,24 @@ All the types are in `src/contracts/pricing.ts`.
 - `CostBreakdown` holds our costs and margin. Never send it, or a whole `quotes` row, to the browser.
 - Material, size and bend limits are checked in the store, not in the CAD reader.
 
-The pricing feature exports these, for the configurator, cart and custom quotes to call:
+The pricing feature exports these from `@/features/pricing`, for the configurator and cart to call:
 
 ```ts
 priceConfiguration(input: { partId: string; ownerId: string; configuration: PartConfiguration; quantity: number }): Promise<PriceResult>
 saveQuote(input: /* the same */): Promise<{ quote: SavedQuote } | { issues: ConfigurationIssue[] }>
+getPartOptions(input: { partId: string; ownerId: string }): Promise<PartOptions | null>
+getActiveRateCard(): Promise<RateCard | null>
 ```
 
 `saveQuote` works the price out again on the server. It never accepts one from the browser.
+
+The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rules.ts`:
+
+- Sheet is charged for the rectangle around the flat part, tube for its length, both times the waste factor.
+- Setup is charged once per line and spread over the quantity.
+- The largest quantity discount reached comes off the selling price. If that lands below cost, the part goes to a custom quote.
+- Unit prices round up to the cent.
+- An issue is marked `fix` only when another material would really work. Otherwise it's `custom_quote`.
 
 ## Orders
 

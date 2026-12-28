@@ -1,0 +1,134 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { partAnalysisSchema } from "@/contracts/cad";
+import type { PartConfiguration } from "@/contracts/configuration";
+import { db, files, parts, quotes, rateCards, sheetRates, sheetStock, user } from "@/db";
+import { seedCatalog } from "@/db/seed";
+import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
+import { emptyDatabase } from "../../../tests/empty-database";
+import { getPartOptions, priceConfiguration, saveQuote } from ".";
+
+const ownerId = "owner";
+let partId: string;
+let unmeasuredId: string;
+let configuration: PartConfiguration;
+
+beforeAll(async () => {
+  await emptyDatabase();
+  await seedCatalog(db());
+  await db().insert(user).values({ id: ownerId, name: "Owner", email: "owner@example.com" });
+  const addPart = async (values: Partial<typeof parts.$inferInsert>) => {
+    const [file] = await db()
+      .insert(files)
+      .values({
+        ownerId,
+        name: "plate.dxf",
+        purpose: "cad",
+        storageKey: crypto.randomUUID(),
+        contentType: "x/y",
+      })
+      .returning();
+    const [part] = await db()
+      .insert(parts)
+      .values({ ownerId, name: "plate", format: "dxf", sourceFileId: file.id, ...values })
+      .returning();
+    return part.id;
+  };
+  partId = await addPart({ status: "ready", analysis: partAnalysisSchema.parse(flat.analysis) });
+  unmeasuredId = await addPart({ status: "analyzing" });
+  const [stock] = await db().select().from(sheetStock).where(eq(sheetStock.thicknessIn, 0.25));
+  configuration = { process: "sheet", sheetStockId: stock.id, bends: null, services: [] };
+});
+afterAll(emptyDatabase);
+
+test("shows a price without costs, and saves the same one", async () => {
+  const input = { partId, ownerId, configuration, quantity: 10 };
+  const price = await priceConfiguration(input);
+  if (price.status !== "priced") throw new Error("Expected a price");
+  expect(Object.keys(price).sort()).toEqual([
+    "breaks",
+    "productionDays",
+    "quantity",
+    "status",
+    "totalCents",
+    "unitPriceCents",
+  ]);
+
+  const saved = await saveQuote(input);
+  if (!("quote" in saved)) throw new Error("Expected a quote");
+  expect(saved.quote.unitPriceCents).toBe(price.unitPriceCents);
+  expect(saved.quote).not.toHaveProperty("costBreakdown");
+  const [row] = await db().select().from(quotes).where(eq(quotes.id, saved.quote.id));
+  expect(row.costBreakdown?.margin).toBe(0.3);
+  expect(row.rateCardId).not.toBeNull();
+});
+
+test("only the owner's measured parts are priced", async () => {
+  const stranger = { partId, ownerId: "stranger", configuration, quantity: 1 };
+  expect(await priceConfiguration(stranger)).toMatchObject({ status: "unavailable" });
+  expect(await saveQuote(stranger)).toHaveProperty("issues");
+  expect(await getPartOptions(stranger)).toBeNull();
+  const unmeasured = await priceConfiguration({
+    partId: unmeasuredId,
+    ownerId,
+    configuration,
+    quantity: 1,
+  });
+  expect(unmeasured).toMatchObject({ issues: [{ code: "not_analyzed" }] });
+});
+
+test("bad quantities are refused", async () => {
+  for (const quantity of [0, -1, 1.5, 100_001, NaN]) {
+    await expect(
+      priceConfiguration({ partId, ownerId, configuration, quantity }),
+    ).rejects.toThrow();
+  }
+});
+
+test("options list what is offered, with no rates", async () => {
+  const options = await getPartOptions({ partId, ownerId });
+  expect(options?.process).toBe("sheet");
+  expect(options?.materials.map(({ id }) => id)).toEqual([
+    "steel-a36",
+    "stainless-304",
+    "aluminum-5052",
+    "aluminum-6061",
+  ]);
+  expect(options?.materials[0].stock).toHaveLength(6);
+  expect(options?.services.map(({ id }) => id)).toEqual(["deburring", "powder-coat"]);
+  expect(Object.keys(options!.materials[0].stock[0]).sort()).toEqual([
+    "id",
+    "issue",
+    "label",
+    "process",
+    "thicknessIn",
+  ]);
+});
+
+test("a new rate card replaces the old one, and a future one doesn't yet", async () => {
+  const [stock] = await db().select().from(sheetStock);
+  const addCard = async (activeFrom: Date | null) => {
+    const [old] = await db().select().from(rateCards);
+    const { id } = (
+      await db()
+        .insert(rateCards)
+        .values({ ...old, id: undefined, activeFrom })
+        .returning()
+    )[0];
+    const [rate] = await db()
+      .select()
+      .from(sheetRates)
+      .where(eq(sheetRates.sheetStockId, stock.id));
+    await db()
+      .insert(sheetRates)
+      .values({ ...rate, rateCardId: id });
+  };
+  const offered = async () =>
+    (await getPartOptions({ partId, ownerId }))!.materials.flatMap((m) => m.stock).length;
+
+  await addCard(null);
+  await addCard(new Date(Date.now() + 60_000));
+  expect(await offered()).toBe(24);
+  await addCard(new Date());
+  expect(await offered()).toBe(1);
+});
