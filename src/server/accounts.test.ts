@@ -207,11 +207,32 @@ test("becoming an admin locks out whoever created the account", async () => {
 });
 
 test("every table with an owner is moved when a guest signs in", async () => {
-  // Better Auth only logs a guest it couldn't delete, so a forgotten table would lose work quietly.
+  // A forgotten table stops the guest from being deleted, and so stops them from signing in.
   const { rows } = await db().execute<{ table_name: string }>(
     sql`select table_name from information_schema.columns
         where table_schema = 'public' and column_name = 'owner_id' order by table_name`,
   );
   const owned = rows.map((row) => row.table_name);
   expect(owned).toEqual([...guestTables, carts].map(getTableName).sort());
+});
+
+test("an upload saved while the guest signs in goes to the account", async () => {
+  const guest = await call("/sign-in/anonymous", {});
+  const ownerId: string = guest.data.user.id;
+  let signedUp: ReturnType<typeof signUp> | undefined;
+  await db().transaction(async (tx) => {
+    await tx.insert(files).values({
+      ownerId,
+      name: "late.dxf",
+      purpose: "cad",
+      storageKey: crypto.randomUUID(),
+      contentType: "x/y",
+    });
+    signedUp = signUp("mid-upload@example.com", guest.cookie);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  const { status, data } = await signedUp!;
+  expect(status).toBe(200);
+  expect(await db().select().from(files).where(eq(files.ownerId, data.user.id))).toHaveLength(1);
+  expect(await db().select().from(user).where(eq(user.id, ownerId))).toHaveLength(0);
 });

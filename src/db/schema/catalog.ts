@@ -121,6 +121,7 @@ export const rateCards = pgTable(
     quantityBreaks: json<number[]>("quantity_breaks").notNull().default([1, 2, 10, 50, 100, 1000]),
     quantityDiscounts: json<QuantityDiscount[]>("quantity_discounts").notNull().default([]),
     productionDays: integer("production_days").notNull(),
+    /** At most 60: a guest's session, their only way back to a quote, lasts that long. */
     quoteValidDays: integer("quote_valid_days").notNull().default(30),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -130,7 +131,7 @@ export const rateCards = pgTable(
     check("rate_cards_margin_range", sql`${t.margin} >= 0 and ${t.margin} < 1`),
     check("rate_cards_waste_range", sql`${t.wasteFactor} >= 1`),
     check("rate_cards_min_order", sql`${t.minOrderCents} >= 0`),
-    check("rate_cards_days", sql`${t.productionDays} > 0 and ${t.quoteValidDays} > 0`),
+    check("rate_cards_days", sql`${t.productionDays} > 0 and ${t.quoteValidDays} between 1 and 60`),
   ],
 );
 
