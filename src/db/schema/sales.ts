@@ -176,8 +176,9 @@ export const orderNumbers = pgSequence("order_numbers", { startWith: 1001 });
 export type ShippingChoice = {
   name: string;
   carrier: string;
-  minDays: number;
-  maxDays: number;
+  /** Null for shipping agreed in a custom quote. */
+  minDays: number | null;
+  maxDays: number | null;
 };
 
 export const orders = pgTable(
@@ -195,6 +196,11 @@ export const orders = pgTable(
       .notNull()
       .unique()
       .default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
+    /** Opens the shop's job sheet and its files without an account. Treat it as a password. */
+    jobToken: text("job_token")
+      .notNull()
+      .unique()
+      .default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
     contactEmail: text("contact_email").notNull(),
     shippingAddress: json<Address>("shipping_address").notNull(),
     shipping: json<ShippingChoice>("shipping").notNull(),
@@ -207,6 +213,10 @@ export const orders = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
     paidAt: time("paid_at"),
     estimatedShipDate: time("estimated_ship_date"),
+    /** What Stripe has given back so far. */
+    refundedCents: bigCents("refunded_cents").notNull().default(0),
+    /** The last refund the bank turned down. */
+    failedRefundId: text("failed_refund_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -255,6 +265,12 @@ export const orderItems = pgTable(
 );
 
 /** The order's history. Rows marked visible make up the customer's status page. */
+/** Keeps rows saved in one transaction in order, which `now()` gives the same time. */
+const savedAt = () =>
+  time("created_at")
+    .notNull()
+    .default(sql`clock_timestamp()`);
+
 export const orderEvents = pgTable(
   "order_events",
   {
@@ -266,7 +282,7 @@ export const orderEvents = pgTable(
     message: text("message").notNull(),
     visibleToCustomer: boolean("visible_to_customer").notNull().default(false),
     actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
+    createdAt: savedAt(),
   },
   (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
 );
@@ -282,14 +298,47 @@ export const shipments = pgTable(
     trackingNumber: text("tracking_number").notNull(),
     shippedAt: time("shipped_at").notNull(),
     deliveredAt: time("delivered_at"),
-    createdAt: createdAt(),
+    createdAt: savedAt(),
   },
   (t) => [index("shipments_order_idx").on(t.orderId)],
 );
 
-/** Stripe sends some events twice. Insert the event id first and skip it if it's here. */
-export const stripeEvents = pgTable("stripe_events", {
-  id: text("id").primaryKey(),
-  type: text("type").notNull(),
-  createdAt: createdAt(),
-});
+export const orderEmailKind = pgEnum("order_email_kind", [
+  "placed",
+  "approved",
+  "shipped",
+  "refunded",
+  "job",
+  "stop_job",
+  "admins",
+]);
+
+/** Emails about an order, sent or still to send. */
+export const orderEmails = pgTable(
+  "order_emails",
+  {
+    id: id(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    kind: orderEmailKind("kind").notNull(),
+    to: text("to").notNull(),
+    subject: text("subject").notNull(),
+    text: text("text").notNull(),
+    /** When the last try started. */
+    triedAt: time("tried_at"),
+    sentAt: time("sent_at"),
+    /** Why the last try failed. */
+    error: text("error"),
+    retryUntil: time("retry_until")
+      .notNull()
+      .default(sql`now() + interval '1 day'`),
+    createdAt: savedAt(),
+  },
+  (t) => [
+    index("order_emails_order_idx").on(t.orderId),
+    index("order_emails_waiting_idx")
+      .on(t.createdAt)
+      .where(sql`${t.sentAt} is null`),
+  ],
+);

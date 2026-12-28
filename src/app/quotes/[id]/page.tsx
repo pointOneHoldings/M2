@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Card } from "@/components/ui";
+import { AddQuoteButton } from "@/features/cart/add-quote-button";
 import { day, money } from "@/features/admin/numbers";
 import { getMyRequest } from "@/features/custom-quotes/store";
 import { getCurrentUser } from "@/server/session";
@@ -62,10 +63,12 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
             <dd>{day(quote.expiresAt)}</dd>
           </dl>
           {request.reply && <p className="mt-6 text-sm whitespace-pre-wrap">{request.reply}</p>}
-          {quote.expired && (
+          {quote.expired ? (
             <p className="mt-6 text-sm">
               This price has expired. Reply to our email and we’ll price it again.
             </p>
+          ) : (
+            <AddQuoteButton quoteId={quote.id} />
           )}
         </>
       ) : request.status === "declined" ? (

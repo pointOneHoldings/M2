@@ -15,6 +15,13 @@
       "when": 1798436526639,
       "tag": "0001_pricing_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798438415134,
+      "tag": "0002_order_emails",
+      "breakpoints": true
     }
   ]
 }

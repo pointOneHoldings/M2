@@ -26,7 +26,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 
 ## Files
 
-Files never pass through the app. `startUpload()` in `src/server/files.ts` returns a signed URL and headers, the browser PUTs the file there, and `confirmUpload()` checks that it arrived. `downloadUrl()` gives a link that works for 15 minutes; check that the person may see the file first.
+Uploads never pass through the app. `startUpload()` in `src/server/files.ts` returns a signed URL and headers, the browser PUTs the file there, and `confirmUpload()` checks that it arrived. `downloadUrl()` gives a link that works for 15 minutes; check that the person may see the file first.
 
 SVG previews come from customer files. Show them with `<img>`, or clean them before putting them in the page.
 
@@ -51,14 +51,14 @@ All the types are in `src/contracts/pricing.ts`.
 
 ## What features give each other
 
-A feature exports what others may use from `src/features/<name>/index.ts`, and nothing else is imported from outside it. The code there is the agreement, so the type checker catches a mismatch.
+A feature exports what others may use from `src/features/<name>/index.ts`, and its server actions from `actions.ts`. Other code imports nothing else. The code there is the agreement, so the type checker catches a mismatch.
 
 | Feature         | Gives                                                                                                                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pricing`       | A price for a configuration, saving a quote (it works the price out again, never trusting the browser), and the rate card in force. That card holds the margin, so it stays on the server. |
 | `parts`         | A part, if it belongs to the person asking                                                                                                                                                 |
 | `custom-quotes` | Asking for a custom quote, the admin's answers, and telling the admins about a saved request                                                                                               |
-| `cart`          | Adding a quote, after checking its owner and expiry                                                                                                                                        |
+| `cart`          | Putting a part or an answered custom quote in the visitor's cart, and reading a cart line so it can be edited                                                                              |
 
 Answering a custom quote saves a `quotes` row with `source: "custom"` directly, because `saveQuote` only knows the rates.
 
@@ -73,7 +73,8 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 
 ## Orders
 
-- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. A part over every method's limits goes to a custom quote. Its answer carries the agreed freight in `shippingCents`: checkout adds that amount and leaves the item out of the rate table.
+- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. Each part counts at its real or its size-based weight, whichever is more, and boxes are filled up to the weight limit. A cart that doesn't fit gets a freight message instead of checkout.
+- **Agreed shipping:** a part over every method's limits goes to a custom quote. Its answer carries the freight in `shippingCents`: checkout adds that amount and leaves the item out of the rate table.
 - **Minimum order:** checkout stays closed until the subtotal reaches `minOrderCents`, and the cart says how much is missing.
 - **Review** comes after payment. An order at or above `reviewOrderCents` becomes `in_review` instead of `paid`, and an admin releases or refunds it.
 
@@ -81,4 +82,12 @@ Once an order is paid, remove its quotes from its owner's active cart, matching 
 
 An order copies the part's name, configuration and measurements into `order_items`. `order_events` is its history, and rows marked `visible_to_customer` make up the customer's status page. `orders.access_token` lets a guest open that page from an email, so treat it as a password.
 
-Stripe can send an event twice. Insert its id into `stripe_events` first, in the same transaction as the work, and stop if it's already there.
+The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money, `stripe.ts` the calls to Stripe, `jobs.ts` the hand-off to the shop, and `outbox.ts` the sending of emails.
+
+Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. The shop enters the tracking number there. File downloads on the sheet pass through the app, so that the shop gets each file under its own name.
+
+A status change saves its emails to `order_emails` in the same transaction, and `deliverEmails()` sends them afterwards. A failed one is tried again for a day, by any later order change and every five minutes by `/api/cron/order-emails`. The admin pages show what wasn't sent.
+
+Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later.
+
+A customer has at most one unpaid order. Checking out again closes the last one, and a payment for a closed one is held for review.

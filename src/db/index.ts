@@ -4,7 +4,12 @@ import { env } from "@/server/env";
 import * as schema from "./schema";
 
 function connect() {
-  const pool = new Pool({ connectionString: env().DATABASE_URL, max: 10 });
+  const pool = new Pool({
+    connectionString: env().DATABASE_URL,
+    max: 10,
+    // Without this, a request waits forever once every connection is taken.
+    connectionTimeoutMillis: 10_000,
+  });
   // The pool replaces dropped connections, but Node exits if nobody handles this event.
   pool.on("error", (error) => console.error("Idle database connection dropped", error));
   return drizzle(pool, { schema });

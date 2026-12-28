@@ -21,6 +21,14 @@ const schema = z
     EMAIL_DRIVER: z.enum(["log", "resend"]),
     EMAIL_FROM: z.string().min(1),
     RESEND_API_KEY: optional,
+    PAYMENT_DRIVER: z.enum(["local", "stripe"]),
+    STRIPE_SECRET_KEY: optional,
+    STRIPE_WEBHOOK_SECRET: optional,
+    STRIPE_TAX: optional.pipe(z.enum(["on", "off"]).optional()),
+    SHOP_EMAIL: optional.pipe(z.email().optional()),
+    /** Customers and the shop are told to write here. */
+    SUPPORT_EMAIL: optional.pipe(z.email().default("support@example.com")),
+    CRON_SECRET: optional.pipe(z.string().min(16).optional()),
     /** Only for trying a production build on your own machine. */
     ALLOW_STAND_INS: z.stringbool().default(false),
   })
@@ -32,6 +40,13 @@ const schema = z
       issue("CAD_READER_SECRET", "Required when CAD_READER_URL is set");
     if (env.EMAIL_DRIVER === "resend" && !env.RESEND_API_KEY)
       issue("RESEND_API_KEY", "Required when EMAIL_DRIVER is resend");
+    if (env.PAYMENT_DRIVER === "stripe") {
+      if (!env.STRIPE_SECRET_KEY)
+        issue("STRIPE_SECRET_KEY", "Required when PAYMENT_DRIVER is stripe");
+      if (!env.STRIPE_WEBHOOK_SECRET)
+        issue("STRIPE_WEBHOOK_SECRET", "Required when PAYMENT_DRIVER is stripe");
+      if (!env.STRIPE_TAX) issue("STRIPE_TAX", "Choose on or off when PAYMENT_DRIVER is stripe");
+    }
 
     // A real deployment must not run on the stand-ins.
     if (env.NODE_ENV !== "production") return;
@@ -49,6 +64,10 @@ const schema = z
     if (env.STORAGE_DRIVER === "local")
       issue("STORAGE_DRIVER", "Local files don't survive a deploy");
     if (env.EMAIL_DRIVER === "log") issue("EMAIL_DRIVER", "Emails would never be sent");
+    if (env.SUPPORT_EMAIL.endsWith("@example.com"))
+      issue("SUPPORT_EMAIL", "Set an address that you read");
+    if (!env.CRON_SECRET) issue("CRON_SECRET", "Required: failed emails would not be tried again");
+    if (env.PAYMENT_DRIVER === "local") issue("PAYMENT_DRIVER", "Orders would never be paid for");
   });
 
 export type Env = z.infer<typeof schema>;
