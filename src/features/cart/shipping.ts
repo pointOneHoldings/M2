@@ -57,7 +57,8 @@ function priceParcels(parts: ShippedPart[], rate: ShippingRate): ShippingOption 
   }
 
   const { id: rateId, name, carrier, minDays, maxDays } = rate;
-  const pounds = boxes.reduce((total, box) => total + Math.ceil(box), 0);
+  // The small number keeps a sum like 7.000000000000001 from being billed as 8.
+  const pounds = boxes.reduce((total, box) => total + Math.ceil(box - 1e-6), 0);
   const priceCents = boxes.length * rate.baseCents + pounds * rate.perLbCents;
   return { rateId, name, carrier, minDays, maxDays, boxes: boxes.length, priceCents };
 }

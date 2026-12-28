@@ -18,7 +18,7 @@ Before each release, run `pnpm db:migrate:production` with the production settin
 
 Vercel Blob and Resend haven't been tried with real accounts yet. Upload, preview and reset a password on the first deployment before relying on them.
 
-The Stripe webhook needs these events: `checkout.session.completed`, `checkout.session.expired` and `charge.refunded`. Try a test-mode order and a refund first. The requests were only checked against Stripe's mock server.
+The Stripe webhook needs these events: `checkout.session.completed`, `checkout.session.expired`, `charge.refunded` and `refund.failed`. Try a test-mode order and a refund first. The requests were only checked against Stripe's mock server.
 
 ## Before launch
 

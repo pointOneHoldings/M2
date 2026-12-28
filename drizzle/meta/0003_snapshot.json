@@ -1,6 +1,6 @@
 {
-  "id": "06e1ca20-94f5-4ac2-ade6-7d5b49e6f9d3",
-  "prevId": "295e0a2f-ed86-4c86-b9da-8f41454c4d81",
+  "id": "26271411-f1dc-42ca-bffe-07d9b4beec56",
+  "prevId": "d9f43c46-6146-4f1a-9f98-6fa32f1781ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2322,6 +2322,60 @@
       },
       "isRLSEnabled": false
     },
+    "public.order_notices": {
+      "name": "order_notices",
+      "schema": "",
+      "columns": {
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_notices_order_id_orders_id_fk": {
+          "name": "order_notices_order_id_orders_id_fk",
+          "tableFrom": "order_notices",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "order_notices_order_id_kind_pk": {
+          "name": "order_notices_order_id_kind_pk",
+          "columns": [
+            "order_id",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.orders": {
       "name": "orders",
       "schema": "",
@@ -2429,12 +2483,6 @@
         },
         "estimated_ship_date": {
           "name": "estimated_ship_date",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmation_sent_at": {
-          "name": "confirmation_sent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

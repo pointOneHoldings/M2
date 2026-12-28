@@ -8,11 +8,12 @@
 import "server-only";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, files, orderItems, orders, parts, productionJobs, quotes } from "@/db";
+import { db, files, orderItems, orders, parts, productionJobs, quotes, shipments } from "@/db";
 import { formatDate, plural } from "@/lib/format";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
 import { addNote, lockOrder, moveOrder } from "./lifecycle";
+import { sendOnce } from "./notices";
 import { itemsOf } from "./place-order";
 
 export const jobSheetUrl = (accessToken: string) => `${env().APP_URL}/jobs/${accessToken}`;
@@ -44,7 +45,7 @@ export async function sendJob(
           `Job ${order.number} is ready to make.`,
           order.estimatedShipDate && `Please ship it by ${formatDate(order.estimatedShipDate)}.`,
           `Files, materials, quantities and the shipping address:\n${jobSheetUrl(job.accessToken)}`,
-          "Please ship in plain packaging, without prices, and reply with the tracking number.",
+          "Please ship in plain packaging, without prices. When it ships, enter the tracking number on that page.",
         ]
           .filter(Boolean)
           .join("\n\n"),
@@ -55,7 +56,9 @@ export async function sendJob(
         .where(eq(productionJobs.orderId, orderId));
       await addNote(tx, orderId, `Job sent to ${to}.`, actorId);
       if (order.status === "paid")
-        await moveOrder(tx, orderId, "in_production", "Your parts are in production.", { actorId });
+        await moveOrder(tx, orderId, "in_production", "We sent your order to production.", {
+          actorId,
+        });
       return "sent";
     });
   } catch (error) {
@@ -68,26 +71,19 @@ export async function sendJob(
   }
 }
 
-/** Tells the shop to stop, if it has the job. Never throws. */
-export async function cancelJob(orderId: string) {
-  const [job] = await db()
-    .select({ sentTo: productionJobs.sentTo, number: orders.number })
-    .from(productionJobs)
-    .innerJoin(orders, eq(orders.id, productionJobs.orderId))
-    .where(eq(productionJobs.orderId, orderId));
-  if (!job?.sentTo) return;
-  try {
+/** Tells the shop to stop a refunded job, unless it never had it or already shipped it. */
+export const cancelJob = (orderId: string) =>
+  sendOnce(orderId, "stop_job", ["refunded"], async ({ number }, tx) => {
+    const [job] = await tx.select().from(productionJobs).where(eq(productionJobs.orderId, orderId));
+    const shipped = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
+    if (!job?.sentTo || shipped.length > 0) return;
     await sendEmail({
       to: job.sentTo,
-      subject: `STOP job ${job.number}: cancelled`,
-      text: `Job ${job.number} was cancelled. Please stop work on it and don't ship it. Reply if any of it is already made.`,
+      subject: `STOP job ${number}: cancelled`,
+      text: `Job ${number} was cancelled. Please stop work on it and don't ship it. Reply if any of it is already made.`,
     });
-    await addNote(db(), orderId, `Told ${job.sentTo} to stop.`);
-  } catch (error) {
-    console.error(`Could not cancel the job for order ${orderId}`, error);
-    await addNote(db(), orderId, `Couldn't email ${job.sentTo} to stop. Please call them.`);
-  }
-}
+    await addNote(tx, orderId, `Told ${job.sentTo} to stop.`);
+  });
 
 /** The job sheet stops working once an order is refunded. */
 const isOpenJob = (accessToken: string) =>
@@ -104,6 +100,7 @@ export async function getJob(accessToken: string) {
     .select({
       orderId: orders.id,
       number: orders.number,
+      status: orders.status,
       estimatedShipDate: orders.estimatedShipDate,
       shippingAddress: orders.shippingAddress,
       shipping: orders.shipping,
@@ -131,7 +128,12 @@ export async function getJob(accessToken: string) {
     .leftJoin(drawings, eq(drawings.id, parts.svgFileId))
     .where(eq(orderItems.orderId, job.orderId))
     .orderBy(orderItems.partName, orderItems.id);
-  return { ...job, items };
+  const boxes = await db()
+    .select()
+    .from(shipments)
+    .where(eq(shipments.orderId, job.orderId))
+    .orderBy(shipments.shippedAt);
+  return { ...job, items, shipments: boxes };
 }
 export type Job = NonNullable<Awaited<ReturnType<typeof getJob>>>;
 

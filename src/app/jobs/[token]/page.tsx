@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui";
 import { getJob, type Job } from "@/features/orders/jobs";
-import { AddressLines } from "@/features/orders/order-parts";
+import { AddressLines, Shipments } from "@/features/orders/order-parts";
+import { ShipmentForm } from "@/features/orders/shipment-form";
+import { shipJob } from "@/features/orders/shop-actions";
 import { shippingName } from "@/features/orders/status";
 import { BendDrawing } from "@/features/parts/bend-drawing";
 import { formatDate, formatSize } from "@/lib/format";
@@ -50,6 +52,17 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
           fileUrl={`/jobs/${token}/files/${item.id}`}
         />
       ))}
+      {(job.status === "in_production" || job.status === "shipped") && (
+        <Card className="max-w-sm">
+          <h2 className="mb-3 font-semibold">Tracking</h2>
+          {job.shipments.length > 0 && (
+            <div className="mb-4">
+              <Shipments shipments={job.shipments} />
+            </div>
+          )}
+          <ShipmentForm another={job.shipments.length > 0} submit={shipJob.bind(null, token)} />
+        </Card>
+      )}
     </div>
   );
 }

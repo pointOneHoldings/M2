@@ -97,6 +97,7 @@ function Blocked({ cart }: { cart: Cart }) {
       <h2 className="font-semibold">
         {cart.blocker === "too_many" && `An order holds up to ${MAX_CART_LINES} parts`}
         {cart.blocker === "expired" && "A price has expired"}
+        {cart.blocker === "above_maximum" && "This order is too large to pay for online"}
         {cart.blocker === "no_rates" && "We can't take orders right now"}
         {cart.blocker === "below_minimum" && `Orders start at ${formatCents(minOrderCents)}`}
         {cart.blocker === "needs_freight" && "This order needs freight shipping"}
@@ -105,6 +106,18 @@ function Blocked({ cart }: { cart: Cart }) {
         {cart.blocker === "too_many" &&
           `Remove ${cart.lines.length - MAX_CART_LINES} to check out, and order the rest separately.`}
         {cart.blocker === "expired" && "Update or remove the marked part to check out."}
+        {cart.blocker === "above_maximum" && (
+          <>
+            Write to{" "}
+            <a
+              href={`mailto:${siteConfig.supportEmail}?subject=Large%20order`}
+              className="text-accent underline"
+            >
+              {siteConfig.supportEmail}
+            </a>{" "}
+            and we&apos;ll arrange it with you, or split it into smaller orders.
+          </>
+        )}
         {cart.blocker === "no_rates" && "Your cart is saved. Please come back a little later."}
         {cart.blocker === "below_minimum" &&
           `Add ${formatCents(minOrderCents - subtotalCents)} more to check out. Raising a quantity often lowers the price of each part.`}

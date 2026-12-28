@@ -12,10 +12,11 @@ import { getJob, getJobFile, sendJob } from "./jobs";
 import { markDelivered, shipOrder } from "./lifecycle";
 import { approve, closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
 import { checkoutSchema, placeOrder } from "./place-order";
-import { getOrder, listOrders } from "./queries";
+import { countWaitingOrders, getOrder, listOrders } from "./queries";
 import { checkoutSessionParams, stripe } from "./stripe";
 
 vi.mock("@/server/email", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/server/session", () => ({ requireAdmin: vi.fn() }));
 vi.mock("./stripe", async (original) => ({ ...(await original()), stripe: vi.fn(() => null) }));
 
 const ownerId = "owner";
@@ -37,6 +38,10 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db().delete(carts);
+  await db()
+    .update(orders)
+    .set({ status: "cancelled" })
+    .where(eq(orders.status, "pending_payment"));
   mail.mockReset();
   vi.mocked(stripe).mockReset().mockReturnValue(null);
 });
@@ -51,14 +56,14 @@ const address = {
   country: "US" as const,
 };
 
-async function fillCart(quantity = 10) {
-  const part = await addMeasuredPart(ownerId);
-  await addPart({ ownerId, partId: part.id, configuration: await steelPlate(), quantity });
+async function fillCart(quantity = 10, owner = ownerId) {
+  const part = await addMeasuredPart(owner);
+  await addPart({ ownerId: owner, partId: part.id, configuration: await steelPlate(), quantity });
   return part;
 }
 
-async function checkoutInput(changes = {}) {
-  const { subtotalCents, shipping } = await getCart(ownerId);
+async function checkoutInput(changes = {}, owner = ownerId) {
+  const { subtotalCents, shipping } = await getCart(owner);
   return checkoutSchema.parse({
     contactEmail: "buyer@example.com",
     address,
@@ -191,7 +196,7 @@ test("a failed job email leaves the order ready to send again", async () => {
   mail.mockImplementation(async ({ to }: Email) => {
     if (to.includes("shop@")) throw new Error("mail is down");
   });
-  await pay(order);
+  await expect(pay(order)).rejects.toThrow(); // So Stripe tries again.
   expect((await reload(order.id)).status).toBe("paid");
   expect(
     toAdmin()
@@ -248,8 +253,13 @@ test("a refund made in Stripe is recorded, and a partial one leaves the order go
 test("Stripe's next try finishes what a crash cut short", async () => {
   const { order } = await newOrder();
   mail.mockRejectedValue(new Error("mail is down"));
-  await pay(order);
+  await expect(pay(order)).rejects.toThrow("mail is down");
+  await expect(pay(order)).rejects.toThrow("mail is down");
   expect((await reload(order.id)).status).toBe("paid");
+  const notes = await db().select().from(orderEvents).where(eq(orderEvents.orderId, order.id));
+  expect(
+    notes.filter(({ message }) => message.includes("confirmation couldn't be emailed")),
+  ).toHaveLength(1);
   mail.mockReset();
   await pay(order);
   await pay(order);
@@ -258,26 +268,85 @@ test("Stripe's next try finishes what a crash cut short", async () => {
   expect(toShop()).toHaveLength(1);
 });
 
-test("paying twice for the same cart is held for a person", async () => {
+test("two tabs can't both open a payment page", async () => {
   await fillCart();
   const input = await checkoutInput();
-  const [first, second] = [await placeOrder(ownerId, input), await placeOrder(ownerId, input)];
-  if (!("order" in first && "order" in second)) throw new Error("Not placed");
-  await pay(first.order);
-  await pay(second.order);
-  expect((await reload(first.order.id)).status).toBe("in_production");
-  expect((await reload(second.order.id)).status).toBe("in_review");
+  const tabs = await Promise.all([placeOrder(ownerId, input), placeOrder(ownerId, input)]);
+  expect(tabs.filter((tab) => "order" in tab)).toHaveLength(1);
 });
 
 test("many customers can check out at the same moment", async () => {
-  await fillCart();
-  const input = await checkoutInput();
-  const placed = await Promise.all(Array.from({ length: 50 }, () => placeOrder(ownerId, input)));
+  const buyers = Array.from({ length: 30 }, (_, index) => `buyer-${index}`);
+  await db()
+    .insert(user)
+    .values(buyers.map((id) => ({ id, name: id, email: `${id}@example.com` })));
+  await Promise.all(buyers.map((id) => fillCart(10, id)));
+  const input = await checkoutInput({}, buyers[0]);
+  const placed = await Promise.all(buyers.map((id) => placeOrder(id, input)));
   await Promise.all(placed.map((result) => "order" in result && pay(result.order)));
-  expect(toCustomer()).toHaveLength(50);
+  expect(toCustomer()).toHaveLength(30);
 }, 20_000);
 
+test("a refund tells everyone, even when the first email fails", async () => {
+  const { order } = await newOrder();
+  await pay(order);
+  mail.mockReset();
+  mail.mockRejectedValue(new Error("mail is down"));
+  expect(await refundOrder(order.id, ownerId)).toBe(true);
+  mail.mockReset();
+  const refunded = event("charge.refunded", { metadata: { order_id: order.id }, refunded: true });
+  await handleStripeEvent(refunded);
+  await handleStripeEvent(refunded);
+  expect(toShop().map((email) => email.subject)).toEqual([`STOP job ${order.number}: cancelled`]);
+  expect(toCustomer()).toHaveLength(1);
+
+  // Days later the bank says no.
+  const failed = { id: "re_1", amount: order.totalCents, payment_intent: `pi_${order.id}` };
+  await handleStripeEvent(event("refund.failed", failed));
+  await handleStripeEvent(event("refund.failed", failed));
+  expect(toAdmin().map((email) => email.subject)).toEqual([
+    `A refund for order ${order.number} failed`,
+  ]);
+});
+
+test("someone is told about a held order even when the customer's email fails", async () => {
+  await db().update(rateCards).set({ reviewOrderCents: 1 });
+  const { order } = await newOrder();
+  mail.mockImplementation(async ({ to }: Email) => {
+    if (to.includes("buyer@")) throw new Error("no such address");
+  });
+  await expect(pay(order)).rejects.toThrow("no such address");
+  await db().update(rateCards).set({ reviewOrderCents: null });
+  expect(toAdmin()).toHaveLength(1);
+});
+
+test("admins see what's waiting and what's late", async () => {
+  await db().update(orders).set({ status: "delivered" });
+  const { order } = await newOrder();
+  await pay(order);
+  expect(await countWaitingOrders()).toEqual({ toReview: 0, toSend: 0, late: 0 });
+  await db()
+    .update(orders)
+    .set({ estimatedShipDate: new Date(Date.now() - 48 * 60 * 60 * 1000) })
+    .where(eq(orders.id, order.id));
+  expect(await countWaitingOrders()).toEqual({ toReview: 0, toSend: 0, late: 1 });
+});
+
 test("order lists come in pages", async () => {
+  const { order } = await newOrder();
+  const copies = Array.from({ length: 60 }, () => ({
+    ownerId,
+    contactEmail: order.contactEmail,
+    shippingAddress: order.shippingAddress,
+    shipping: order.shipping,
+    subtotalCents: 100,
+    shippingCents: 0,
+    taxCents: 0,
+    totalCents: 100,
+    status: "delivered" as const,
+    paidAt: new Date(),
+  }));
+  await db().insert(orders).values(copies);
   const seen: number[] = [];
   let before: number | undefined;
   do {
@@ -337,11 +406,14 @@ test("only the owner and the emailed link open an order, without our notes", asy
 
 test("checking out again closes the old payment page, unless it was already paid", async () => {
   const { order: open } = await newOrder();
+  const cancelled = { status: "cancelled" as const };
+  await db().update(orders).set(cancelled).where(eq(orders.id, open.id));
   const { order: paid } = await newOrder();
+  // As when a guest with an open checkout signs in to an account that has one too.
   for (const { id } of [open, paid])
     await db()
       .update(orders)
-      .set({ stripeCheckoutSessionId: `cs_${id}` })
+      .set({ stripeCheckoutSessionId: `cs_${id}`, status: "pending_payment" })
       .where(eq(orders.id, id));
   const expire = vi.fn();
   const retrieve = async (id: string) =>

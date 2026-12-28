@@ -7,7 +7,7 @@ import type { SavedQuote } from "@/contracts/pricing";
 import { cartItems, carts, db, files, parts, quotes, shippingRates } from "@/db";
 import { describeConfiguration, getActiveRateCard } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
-import { MAX_CART_LINES } from "./cart";
+import { isOffered, MAX_CART_LINES } from "./cart";
 import { agreedShipping, shippingOptions, type ShippingOption } from "./shipping";
 
 const quoteColumns = {
@@ -59,6 +59,7 @@ async function loadLines(ownerId: string) {
       quote: quoteColumns,
       analysis: quotes.analysis,
       source: quotes.source,
+      offered: isOffered(),
       partName: parts.name,
       svgKey: files.storageKey,
     })
@@ -74,7 +75,7 @@ async function loadLines(ownerId: string) {
     rows.map(async (row) => ({
       ...row,
       description: await describe(row.quote.configuration),
-      expired: row.quote.expiresAt < now,
+      expired: row.quote.expiresAt < now || !row.offered,
     })),
   );
 }
@@ -92,8 +93,19 @@ export type Cart = {
   /** The longest production time in the cart. */
   productionDays: number;
   /** What stops this cart from being ordered. */
-  blocker: "empty" | "too_many" | "expired" | "below_minimum" | "no_rates" | "needs_freight" | null;
+  blocker:
+    | "empty"
+    | "too_many"
+    | "expired"
+    | "below_minimum"
+    | "above_maximum"
+    | "no_rates"
+    | "needs_freight"
+    | null;
 };
+
+/** Stripe takes up to $999,999.99 at once. This leaves room for tax and shipping. */
+const MAX_SUBTOTAL_CENTS = 80_000_000;
 
 /** The owner's cart with everything checkout needs, from the saved prices and today's rates. */
 export async function getCart(ownerId: string): Promise<Cart> {
@@ -132,10 +144,12 @@ export async function getCart(ownerId: string): Promise<Cart> {
             ? "expired"
             : subtotalCents < minOrderCents
               ? "below_minimum"
-              : shipping.length > 0
-                ? null
-                : rates.length === 0
-                  ? "no_rates"
-                  : "needs_freight",
+              : subtotalCents > MAX_SUBTOTAL_CENTS
+                ? "above_maximum"
+                : shipping.length > 0
+                  ? null
+                  : rates.length === 0
+                    ? "no_rates"
+                    : "needs_freight",
   };
 }
