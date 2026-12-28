@@ -95,7 +95,7 @@ CREATE TABLE "rate_cards" (
 	CONSTRAINT "rate_cards_margin_range" CHECK ("rate_cards"."margin" >= 0 and "rate_cards"."margin" < 1),
 	CONSTRAINT "rate_cards_waste_range" CHECK ("rate_cards"."waste_factor" >= 1),
 	CONSTRAINT "rate_cards_min_order" CHECK ("rate_cards"."min_order_cents" >= 0),
-	CONSTRAINT "rate_cards_days" CHECK ("rate_cards"."production_days" > 0 and "rate_cards"."quote_valid_days" > 0)
+	CONSTRAINT "rate_cards_days" CHECK ("rate_cards"."production_days" > 0 and "rate_cards"."quote_valid_days" between 1 and 60)
 );
 --> statement-breakpoint
 CREATE TABLE "service_rates" (

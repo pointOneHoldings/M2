@@ -71,7 +71,7 @@ export const rateDraftSchema = z
       decimals: 2,
     }).transform((value) => (value === null ? null : toCents(value))),
     productionDays: numberText("Production days", { min: 1, max: 365, decimals: 0 }),
-    quoteValidDays: numberText("Prices valid for", { min: 1, max: 365, decimals: 0 }),
+    quoteValidDays: numberText("Prices valid for", { min: 1, max: 60, decimals: 0 }),
     discounts: z
       .array(
         z.object({

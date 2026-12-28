@@ -35,7 +35,8 @@ export const answerSchema = z
     width: side("Width"),
     height: side("Height"),
     productionDays: numberText("Production days", { min: 1, max: 365, decimals: 0 }),
-    validDays: numberText("Price valid for", { min: 1, max: 365, decimals: 0 }),
+    /** A guest's session, their only way back to the price, lasts 60 days. */
+    validDays: numberText("Price valid for", { min: 1, max: 60, decimals: 0 }),
     reply,
     seen,
   })
