@@ -1,6 +1,6 @@
 # What a real deployment needs
 
-The app refuses to run on a public address until these are set, so a stand-in can't reach customers by accident.
+A production build refuses to run until these are set, so a stand-in can't reach customers by accident. Never set `ALLOW_STAND_INS` on a deployment.
 
 | Setting                                               | Where it comes from                                                   |
 | ----------------------------------------------------- | --------------------------------------------------------------------- |

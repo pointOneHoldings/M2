@@ -19,6 +19,8 @@ function createAuth() {
     advanced: { database: { generateId: false } },
     // In the database because each serverless instance has its own memory.
     rateLimit: { storage: "database" },
+    // Longer than quotes last, because a guest's parts can only be reached through the session.
+    session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
     user: {
       additionalFields: {
         // input: false stops anyone from setting their own role when they sign up.

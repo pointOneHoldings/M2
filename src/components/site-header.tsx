@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { siteConfig } from "@/lib/site";
+import { KeepSignedIn } from "./keep-signed-in";
 import { getCurrentUser } from "@/server/session";
 
 export async function SiteHeader() {
@@ -14,6 +15,7 @@ export async function SiteHeader() {
         {user?.isAdmin && <Link href="/admin">Admin</Link>}
         <Link href={signedIn ? "/account" : "/sign-in"}>{signedIn ? "Account" : "Sign in"}</Link>
       </nav>
+      {user && <KeepSignedIn />}
     </header>
   );
 }

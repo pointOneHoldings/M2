@@ -1,6 +1,18 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
-import { cartItems, carts, db, files, parts, quotes, rateCards, sheetStock, user } from "@/db";
+import {
+  cartItems,
+  carts,
+  db,
+  files,
+  orders,
+  parts,
+  quotes,
+  rateCards,
+  session,
+  sheetStock,
+  user,
+} from "@/db";
 import { seedCatalog } from "@/db/seed";
 import { auth } from "./auth";
 
@@ -89,6 +101,29 @@ test("a guest who signs in to an account with a cart gets both carts together", 
   const id = account.data.user.id;
   const first = await addToCart(id, "old");
   const guest = await guestWithCart("new");
+  // They had already started to check out.
+  const [guestCart] = await db().select().from(carts).where(eq(carts.ownerId, guest.ownerId));
+  const [order] = await db()
+    .insert(orders)
+    .values({
+      ownerId: guest.ownerId,
+      cartId: guestCart.id,
+      contactEmail: "two-carts@example.com",
+      shippingAddress: {
+        name: "Test",
+        line1: "1 Main St",
+        city: "Austin",
+        state: "TX",
+        postalCode: "78701",
+        country: "US",
+      },
+      shipping: { name: "Ground", carrier: "UPS", minDays: 2, maxDays: 5 },
+      subtotalCents: 3_000_000_000,
+      shippingCents: 0,
+      taxCents: 0,
+      totalCents: 3_000_000_000,
+    })
+    .returning();
   const signedIn = await call(
     "/sign-in/email",
     { email: "two-carts@example.com", password },
@@ -96,6 +131,8 @@ test("a guest who signs in to an account with a cart gets both carts together", 
   );
   expect(signedIn.status).toBe(200);
   expect(await cartOf(id)).toEqual([first.id, guest.quote.id].sort());
+  const [moved] = await db().select().from(orders).where(eq(orders.id, order.id));
+  expect(moved).toMatchObject({ ownerId: id, cartId: null, totalCents: 3_000_000_000 });
   expect(await db().select().from(carts).where(eq(carts.ownerId, id))).toHaveLength(1);
   expect(await db().select().from(user).where(eq(user.id, guest.ownerId))).toHaveLength(0);
 });
@@ -117,4 +154,25 @@ test("nobody can make themselves an admin", async () => {
   await call("/update-user", { role: "admin" }, account.cookie);
   const admins = await db().select().from(user).where(eq(user.role, "admin"));
   expect(admins).toEqual([]);
+});
+
+test("a renewed session sends the browser a new cookie", async () => {
+  const guest = await call("/sign-in/anonymous", {});
+  await db()
+    .update(session)
+    .set({ expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30) })
+    .where(eq(session.userId, guest.data.user.id));
+  const headers = new Headers({ cookie: guest.cookie });
+  const expiry = async () =>
+    (await db().select().from(session).where(eq(session.userId, guest.data.user.id)))[0].expiresAt;
+  const before = await expiry();
+
+  await auth().api.getSession({ headers, query: { disableRefresh: true } });
+  expect(await expiry()).toEqual(before);
+
+  const renewed = await auth().handler(
+    new Request("http://localhost:3000/api/auth/get-session", { headers }),
+  );
+  expect(renewed.headers.getSetCookie().join()).toContain("session_token");
+  expect((await expiry()).getTime()).toBeGreaterThan(before.getTime());
 });
