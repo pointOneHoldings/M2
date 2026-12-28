@@ -8,7 +8,7 @@ import { readCadFile } from "@/server/cad-reader";
 import { confirmPreview, confirmUpload, downloadUrl, startUpload } from "@/server/files";
 import { storage } from "@/server/storage";
 import type { PartView } from "./part";
-import { getPart, isStalled, ownedPart, toPartView } from "./queries";
+import { CUT_OFF, getPart, isStalled, ownedPart, toPartView } from "./queries";
 
 type PartRow = typeof parts.$inferSelect;
 
@@ -157,7 +157,7 @@ async function measure(
   } catch (error) {
     console.error("Analysis failed", part.id, error);
     await deletePreviews(uploaded);
-    return failed({ code: "internal", message: "The analysis failed.", retryable: true });
+    return failed(CUT_OFF);
   }
 }
 

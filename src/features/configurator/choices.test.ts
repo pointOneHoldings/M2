@@ -3,7 +3,7 @@ import { cadResponseSchema, type PartAnalysis } from "@/contracts/cad";
 import type { OptionStock, PartOptions } from "@/contracts/pricing";
 import bentStep from "../../../contracts/cad-reader/examples/response.bent-step.json";
 import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json";
-import { initialChoices, stockForMaterial, toConfiguration } from "./choices";
+import { describeExtras, initialChoices, stockForMaterial, toConfiguration } from "./choices";
 
 function analysisOf(sample: unknown): PartAnalysis {
   const response = cadResponseSchema.parse(sample);
@@ -106,4 +106,23 @@ test("bends are sent only when the customer had to choose them, and only once co
   expect(complete).toMatchObject({ bends });
   // Coming back to the part keeps them.
   expect(initialChoices(bentDrawing, options, complete).bends).toEqual(bends);
+});
+
+test("choices are put in words for a quote without a material", () => {
+  const drawing = {
+    ...flatPart,
+    bends: [
+      { angleDeg: null, direction: null, insideRadiusIn: null, lengthIn: 8 },
+      { angleDeg: null, direction: null, insideRadiusIn: null, lengthIn: 8 },
+    ],
+  };
+  const choices = {
+    ...initialChoices(drawing, options, null),
+    bends: [
+      { angleDeg: 90, direction: "up" as const },
+      { angleDeg: null, direction: null },
+    ],
+  };
+  expect(describeExtras(choices, drawing, options)).toMatch(/^Bend 1: 90° up/);
+  expect(describeExtras(choices, drawing, options)).not.toContain("Bend 2");
 });

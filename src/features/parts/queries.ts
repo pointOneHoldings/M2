@@ -91,6 +91,13 @@ export function previewUrl(
   return fileId && `/api/parts/${part.id}/preview/${kind}?v=${fileId}`;
 }
 
+/** For an analysis that never finished. `readCadFile` words every other failure. */
+export const CUT_OFF = {
+  code: "internal",
+  message: "We couldn't measure this file just now. Please try again.",
+  retryable: true,
+} as const;
+
 export function toPartView(row: PartRow): PartView {
   const base = {
     id: row.id,
@@ -112,22 +119,5 @@ export function toPartView(row: PartRow): PartView {
 
   if (row.status !== "failed" && row.status !== "ready" && !isStalled(row))
     return { ...base, status: row.status, analysis: null, error: null };
-  return { ...base, status: "failed", analysis: null, error: customerError(row.error) };
-}
-
-/** Only the file's own problems are worded for customers. The rest are ours to look into. */
-function customerError(error: PartRow["error"]) {
-  if (error?.code.startsWith("file_"))
-    return { message: error.message, retryable: error.retryable };
-  // A bad secret or request is our mistake, and trying again works once it's fixed.
-  const ours = error?.code === "unauthorized" || error?.code === "invalid_request";
-  const retryable = !error || ours || error.retryable;
-  const what =
-    error?.code === "timeout"
-      ? "This file took too long to read."
-      : "We couldn't read this file just now.";
-  return {
-    message: `${what} ${retryable ? "Please try again." : "You can ask us for a quote instead."}`,
-    retryable,
-  };
+  return { ...base, status: "failed", analysis: null, error: row.error ?? CUT_OFF };
 }

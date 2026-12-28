@@ -48,7 +48,13 @@ function BendNumbers({ analysis }: { analysis: PartAnalysis }) {
 
 /** Numbers sit halfway along their bends, or step along them where they'd cover each other. */
 export function placeLabels(bends: PartAnalysis["bends"], radius: number) {
-  const lines = bends.flatMap(({ line }, index) => (line ? [{ line, number: index + 1 }] : []));
+  const lines = bends.flatMap(({ line }, index) => {
+    if (!line) return [];
+    // All drawn the same way round, so that stepping along them moves the numbers apart.
+    const [a, b] = line;
+    const flip = a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+    return [{ line: flip ? [b, a] : [a, b], number: index + 1 }];
+  });
   const place = (share: (index: number) => number) =>
     lines.map(({ line: [[x1, y1], [x2, y2]], number }, index) => ({
       number,

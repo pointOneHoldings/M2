@@ -155,20 +155,6 @@ test("signing in while the file is being read keeps the result", async () => {
   });
 });
 
-test("our own faults aren't blamed on the customer's file", async () => {
-  reader.mockResolvedValue({
-    contractVersion: 1,
-    readerVersion: "0.1.0",
-    status: "error",
-    error: { code: "unauthorized", message: "Bad bearer token", retryable: false },
-  });
-  const { id: partId } = await newPart(ownerId);
-  expect(await analyzePart({ partId, ownerId })).toMatchObject({
-    status: "failed",
-    error: { message: "We couldn't read this file just now. Please try again.", retryable: true },
-  });
-});
-
 test("an unreadable file fails with the reader's reason and leaves no previews", async () => {
   reader.mockResolvedValue(cadResponseSchema.parse(unreadable));
   const { id: partId } = await newPart(ownerId);

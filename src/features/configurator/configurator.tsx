@@ -11,6 +11,7 @@ import type { QuoteRequestSummary } from "@/features/custom-quotes";
 import type { ReadyPart } from "@/features/parts/part";
 import {
   bendsAreComplete,
+  describeExtras,
   findStock,
   initialChoices,
   toConfiguration,
@@ -107,7 +108,7 @@ export function Configurator({
     window.history.pushState(null, "", `?${params}`);
   }
 
-  /** In the address, so that it's still there after a reload or a change of units. */
+  /** In the address, so that it's still there after a change of units. */
   function rememberQuantity(text: string) {
     if (!quantitySchema.safeParse(Number(text)).success) return;
     const params = new URLSearchParams(window.location.search);
@@ -176,6 +177,7 @@ export function Configurator({
           configurationFor={(stockId) =>
             toConfiguration({ ...choices, stockId }, analysis, options.process)
           }
+          extras={customQuoteOnly ? "" : describeExtras(choices, analysis, options)}
           options={options}
           initialStockId={choices.stockId}
           quantity={quantity ?? 1}

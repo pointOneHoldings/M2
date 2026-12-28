@@ -97,3 +97,23 @@ export function toConfiguration(
     services,
   };
 }
+
+/** The bends and services in words, for a quote request that names no material to go with them. */
+export function describeExtras(choices: Choices, analysis: PartAnalysis, options: PartOptions) {
+  const bends = customerSetsBends(analysis)
+    ? choices.bends.flatMap(({ angleDeg, direction }, index) =>
+        angleDeg !== null || direction !== null
+          ? [
+              `Bend ${index + 1}: ${angleDeg === null ? "angle not set" : `${angleDeg}°`} ${direction ?? ""}`.trim(),
+            ]
+          : [],
+      )
+    : [];
+  const services = choices.services.flatMap(({ serviceId, optionId }) => {
+    const service = options.services.find(({ id }) => id === serviceId);
+    if (!service) return [];
+    const option = service.options.find(({ id }) => id === optionId);
+    return [option ? `${service.name}: ${option.name}` : service.name];
+  });
+  return [...bends, ...services].join(", ");
+}

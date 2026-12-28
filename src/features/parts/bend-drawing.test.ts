@@ -21,7 +21,8 @@ test("bend numbers sit in the middle when there's room", () => {
 });
 
 test("bend numbers on a long, narrow channel don't cover each other", () => {
-  const [a, b] = placeLabels([bendAt(0, 48), bendAt(1.5, 48)], 1.68);
+  const backwards = { ...bendAt(1.5, 48), line: bendAt(1.5, 48).line!.toReversed() };
+  const [a, b] = placeLabels([bendAt(0, 48), backwards as CadBend], 1.68);
   expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.radius + b.radius);
   expect(a.radius).toBe(1.68);
 });

@@ -72,7 +72,9 @@ function forCustomer(response: CadResponse): CadResponse {
 function failure(code: CadErrorCode, retryable = true): CadResponse {
   const what =
     code === "timeout"
-      ? "This file took too long to measure."
+      ? retryable // Perhaps only because we were busy, so the file isn't blamed.
+        ? "Measuring is taking longer than usual."
+        : "This file took too long to measure."
       : retryable
         ? "Our file reader isn't available right now."
         : "We couldn't measure this file.";

@@ -21,7 +21,8 @@ const requestSchema = z.object({
   quantity: quantitySchema,
   contactName: z.string().trim().min(1).max(100),
   contactEmail: z.email().max(200),
-  message: z.string().trim().max(2000),
+  /** What the customer typed, up to 2,000 characters, and any choices put in words. */
+  message: z.string().trim().max(6000),
 });
 
 export type QuoteRequestInput = z.input<typeof requestSchema>;

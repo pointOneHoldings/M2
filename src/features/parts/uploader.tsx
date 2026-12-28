@@ -8,6 +8,9 @@ import { messageOf, putFile, requestAnalysis } from "./client";
 import { MAX_FILES_AT_ONCE, type PartView } from "./part";
 import { PartCard } from "./part-card";
 
+/** The CAD reader works on a few files at a time, and one that waits too long there fails. */
+const MEASURED_AT_ONCE = 3;
+
 type Item = {
   key: string;
   file: File;
@@ -29,6 +32,7 @@ export function Uploader() {
   const [notice, setNotice] = useState<string>();
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [takeTurn] = useState(() => limitTo(MEASURED_AT_ONCE));
 
   const update = useCallback((next: Upload) => {
     setUploads((all) => all.map((upload) => (upload.key === next.key ? next : upload)));
@@ -37,7 +41,7 @@ export function Uploader() {
   async function measure(item: Item, partId: string) {
     update({ ...item, partId, state: "measuring" });
     try {
-      update({ ...item, state: "done", part: await requestAnalysis(partId) });
+      update({ ...item, state: "done", part: await takeTurn(() => requestAnalysis(partId)) });
     } catch (error) {
       update({ ...item, partId, state: "failed", message: messageOf(error), canRetry: true });
     }
@@ -164,6 +168,23 @@ export function Uploader() {
       )}
     </div>
   );
+}
+
+/** Runs what it's given, with at most `count` going at once. The rest wait in order. */
+function limitTo(count: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T,>(work: () => Promise<T>): Promise<T> => {
+    if (running < count) running++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
 }
 
 function DoneCard({
