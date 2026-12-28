@@ -80,7 +80,6 @@ async function loadLines(ownerId: string) {
 }
 
 async function describe(configuration: QuotedConfiguration) {
-  if (configuration.process === "custom") return configuration.description;
   const { material, services } = await describeConfiguration(configuration);
   return [material, ...services].join(" · ");
 }

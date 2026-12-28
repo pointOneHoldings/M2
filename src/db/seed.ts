@@ -71,6 +71,7 @@ export async function seedCatalog(db: Database) {
       .insert(rateCards)
       .values({
         note: "Placeholder rates",
+        placeholder: true,
         activeFrom: new Date(),
         margin: 0.3,
         wasteFactor: 1.38,
@@ -116,6 +117,8 @@ export async function seedCatalog(db: Database) {
             minWidthIn: 0.375,
             minHoleIn: round(Math.max(0.06, thicknessIn / 2)),
             maxBendLengthIn: bendable ? 120 : null,
+            maxBendAngleDeg: bendable ? 135 : null,
+            maxBendRadiusIn: bendable ? 1 : null,
           };
         }),
       );

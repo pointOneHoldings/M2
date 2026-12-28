@@ -153,6 +153,8 @@ export const customQuoteRequests = pgTable(
     /** Why it wasn't priced instantly, as shown to the customer. */
     reasons: json<string[]>("reasons").notNull().default([]),
     adminNote: text("admin_note").notNull().default(""),
+    /** What we wrote to the customer with the price, or why we declined. They see this. */
+    reply: text("reply").notNull().default(""),
     /** The price we offered, ready to add to a cart. */
     quoteId: uuid("quote_id").references(() => quotes.id),
     createdAt: createdAt(),

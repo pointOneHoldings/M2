@@ -1,7 +1,16 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import type { PartConfiguration } from "@/contracts/configuration";
-import { carts, db, parts, quotes, rateCards, user } from "@/db";
+import {
+  cartItems,
+  carts,
+  customQuoteRequests,
+  db,
+  quotes,
+  rateCards,
+  shippingRates,
+  user,
+} from "@/db";
 import { seedCatalog } from "@/db/seed";
 import { addMeasuredPart, flatAnalysis, steelPlate } from "../../../tests/cart-fixtures";
 import { emptyDatabase } from "../../../tests/empty-database";
@@ -70,17 +79,8 @@ test("nobody can change or fill someone else's cart", async () => {
   expect((await getCart("other")).blocker).toBe("empty");
 });
 
-test("a part measured again after it was priced must be repriced", async () => {
-  await add(10);
-  await db()
-    .update(parts)
-    .set({ analysis: { ...flatAnalysis, areaSqIn: 60 }, analyzedAt: new Date() })
-    .where(eq(parts.id, partId));
-  const stale = await getCart(ownerId);
-  expect(stale.blocker).toBe("line_problem");
-  expect(stale.lines[0].problem).toBe("part_changed");
-  await repriceItem(ownerId, stale.lines[0].itemId, 10);
-  expect((await getCart(ownerId)).blocker).toBeNull();
+test("a page showing an old size can't add the part", async () => {
+  expect((await add(1, { measuredAt: new Date(0).toISOString() })).ok).toBe(false);
 });
 
 test("an expired price, a small order and an oversized one can't be checked out", async () => {
@@ -89,7 +89,7 @@ test("an expired price, a small order and an oversized one can't be checked out"
     .update(quotes)
     .set({ expiresAt: new Date(Date.now() - 1000) })
     .where(eq(quotes.partId, partId));
-  expect((await getCart(ownerId)).lines[0].problem).toBe("expired");
+  expect((await getCart(ownerId)).lines[0].expired).toBe(true);
 
   await db().delete(carts);
   await db().update(rateCards).set({ minOrderCents: 1_000_000 });
@@ -101,30 +101,86 @@ test("an expired price, a small order and an oversized one can't be checked out"
   expect((await getCart(ownerId)).blocker).toBe("needs_freight");
 });
 
+const saveCustom = async (values: object) => {
+  const [quote] = await db()
+    .insert(quotes)
+    .values({
+      partId,
+      source: "custom",
+      configuration: { process: "custom", description: "Titanium, polished" },
+      analysis: flatAnalysis,
+      unitWeightLb: 3,
+      unitSizeIn: [12, 8, 0.25],
+      quantity: 5,
+      unitPriceCents: 2000,
+      totalCents: 10_000,
+      productionDays: 9,
+      expiresAt: new Date(Date.now() + 60_000),
+      ...values,
+    })
+    .returning();
+  return quote.id;
+};
+
+test("agreed shipping is added as it is, and its part stays out of the rates", async () => {
+  await add(10);
+  const [parcel] = (await getCart(ownerId)).shipping;
+  const huge = { unitWeightLb: 900, unitSizeIn: [200, 90, 1], analysis: null };
+  await addCustomQuote(ownerId, await saveCustom({ ...huge, shippingCents: 25_000 }));
+  const both = await getCart(ownerId);
+  expect(both.blocker).toBeNull();
+  expect(both.shipping).toEqual([{ ...parcel, priceCents: parcel.priceCents + 25_000 }]);
+
+  await removeItem(ownerId, both.lines[0].itemId);
+  const alone = await getCart(ownerId);
+  expect(alone.blocker).toBeNull();
+  expect(alone.shipping).toMatchObject([{ rateId: "agreed", priceCents: 25_000 }]);
+});
+
+test("missing rates and an overfull cart say what's wrong", async () => {
+  await add(1);
+  const rates = await db().delete(shippingRates).returning();
+  expect((await getCart(ownerId)).blocker).toBe("no_rates");
+  await db().insert(shippingRates).values(rates);
+
+  const [cart] = await db().select().from(carts);
+  const extra = await Promise.all(Array.from({ length: MAX_CART_LINES }, () => saveCustom({})));
+  await db()
+    .insert(cartItems)
+    .values(extra.map((quoteId) => ({ cartId: cart.id, quoteId })));
+  expect((await getCart(ownerId)).blocker).toBe("too_many");
+});
+
+test("a new price for the same request replaces the old one in the cart", async () => {
+  const old = await saveCustom({});
+  const [request] = await db()
+    .insert(customQuoteRequests)
+    .values({
+      ownerId,
+      partId,
+      status: "answered",
+      quoteId: old,
+      quantity: 5,
+      contactName: "Owner",
+      contactEmail: "owner@example.com",
+    })
+    .returning();
+  await addCustomQuote(ownerId, old);
+  const newer = await saveCustom({ unitPriceCents: 1000, totalCents: 5000 });
+  await db()
+    .update(customQuoteRequests)
+    .set({ quoteId: newer })
+    .where(eq(customQuoteRequests.id, request.id));
+  await addCustomQuote(ownerId, newer);
+  expect((await getCart(ownerId)).lines.map((line) => line.quote.id)).toEqual([newer]);
+});
+
 test("a custom quote goes in the cart for its owner, at its own quantity", async () => {
-  const save = async (values: object) => {
-    const [quote] = await db()
-      .insert(quotes)
-      .values({
-        partId,
-        source: "custom",
-        configuration: { process: "custom", description: "Titanium, polished" },
-        analysis: flatAnalysis,
-        unitWeightLb: 3,
-        unitSizeIn: [12, 8, 0.25],
-        quantity: 5,
-        unitPriceCents: 2000,
-        totalCents: 10_000,
-        productionDays: 9,
-        expiresAt: new Date(Date.now() + 60_000),
-        ...values,
-      })
-      .returning();
-    return quote.id;
-  };
-  const quoteId = await save({});
+  const quoteId = await saveCustom({});
   expect((await addCustomQuote("other", quoteId)).ok).toBe(false);
-  expect((await addCustomQuote(ownerId, await save({ expiresAt: new Date(0) }))).ok).toBe(false);
+  expect((await addCustomQuote(ownerId, await saveCustom({ expiresAt: new Date(0) }))).ok).toBe(
+    false,
+  );
   expect(await addCustomQuote(ownerId, quoteId)).toEqual({ ok: true });
   expect(await addCustomQuote(ownerId, quoteId)).toEqual({ ok: true });
   const cart = await getCart(ownerId);

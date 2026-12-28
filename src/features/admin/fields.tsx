@@ -71,7 +71,7 @@ export function NumberField({
 /** A number box inside a table, named by its row and column. */
 export function CellInput({
   error,
-  className = "w-17",
+  className = "w-16",
   ...props
 }: ComponentProps<"input"> & { error?: string }) {
   return (
@@ -80,7 +80,7 @@ export function CellInput({
       autoComplete="off"
       aria-invalid={error ? true : undefined}
       title={error}
-      className={`h-9 text-sm tabular-nums ${boxStyle} px-2! ${className}`}
+      className={`h-9 text-sm tabular-nums ${boxStyle} px-1.5! ${className}`}
       {...props}
     />
   );

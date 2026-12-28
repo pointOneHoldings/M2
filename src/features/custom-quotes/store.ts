@@ -1,17 +1,7 @@
 /** Custom quotes: a person prices what the store couldn't. Callers check who is asking. */
 import "server-only";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
-import {
-  customQuoteRequests,
-  db,
-  files,
-  materials,
-  parts,
-  quotes,
-  services,
-  sheetStock,
-  tubeStock,
-} from "@/db";
+import { customQuoteRequests, db, files, parts, quotes, user, type Queryable } from "@/db";
 import { describeConfiguration } from "@/features/pricing";
 import type { Answer } from "./schema";
 
@@ -81,52 +71,25 @@ export async function getRequest(id: string) {
   };
 }
 
-/** Every material and service that is switched on, whether or not it has a rate. */
-export async function listChoices() {
-  const byMaterial = [asc(materials.sortOrder), asc(materials.id)];
-  const [sheets, tubes, serviceRows] = await Promise.all([
-    db()
-      .select({ id: sheetStock.id, label: sheetStock.label, material: materials })
-      .from(sheetStock)
-      .innerJoin(materials, eq(materials.id, sheetStock.materialId))
-      .where(and(eq(sheetStock.active, true), eq(materials.active, true)))
-      .orderBy(...byMaterial, asc(sheetStock.thicknessIn)),
-    db()
-      .select({ id: tubeStock.id, label: tubeStock.label, material: materials })
-      .from(tubeStock)
-      .innerJoin(materials, eq(materials.id, tubeStock.materialId))
-      .where(and(eq(tubeStock.active, true), eq(materials.active, true)))
-      .orderBy(...byMaterial, asc(tubeStock.profile), asc(tubeStock.widthIn)),
-    db()
-      .select({ id: services.id, name: services.name, options: services.options })
-      .from(services)
-      .where(eq(services.active, true))
-      .orderBy(asc(services.sortOrder), asc(services.id)),
-  ]);
-  const stock = (process: "sheet" | "tube", rows: typeof sheets) =>
-    rows.map(({ id, label, material }) => ({
-      value: `${process}:${id}`,
-      group: `${material.name} ${material.grade}, ${process}`,
-      label: `${material.name} ${material.grade}, ${label}`,
-    }));
-  return {
-    stock: [...stock("sheet", sheets), ...stock("tube", tubes)],
-    services: serviceRows,
-  };
-}
-
-export type Choices = Awaited<ReturnType<typeof listChoices>>;
+/** Changes when the request or the part does, so an answer to an older version is refused. */
+export const versionOf = (
+  request: Pick<typeof customQuoteRequests.$inferSelect, "updatedAt">,
+  part: Pick<typeof parts.$inferSelect, "analyzedAt">,
+) => `${request.updatedAt.toISOString()} ${part.analyzedAt?.toISOString()}`;
 
 type Sent = { email: string; partName: string };
+type Outcome = { sent: Sent } | { error: string };
 
-/** Saves the price and links it to the request. Answering again replaces the price on offer. */
-export async function answerRequest(
+/** Locks a request and its part, and hands them over if nobody has changed either. */
+async function changeRequest(
   requestId: string,
-  answer: Answer,
-): Promise<{ sent: Sent } | { error: string }> {
-  const { configuration, quantity, unitPriceCents } = answer;
-  const totalCents = unitPriceCents * quantity;
-
+  seen: string,
+  change: (
+    tx: Queryable,
+    request: typeof customQuoteRequests.$inferSelect,
+    part: typeof parts.$inferSelect,
+  ) => Promise<{ error: string } | void>,
+): Promise<Outcome> {
   return db().transaction(async (tx) => {
     const [request] = await tx
       .select()
@@ -134,66 +97,57 @@ export async function answerRequest(
       .where(eq(customQuoteRequests.id, requestId))
       .for("update");
     if (!request) return { error: "This request no longer exists" };
-
     // The lock stops the part being measured again, at another size, until the price is saved.
     const [part] = await tx.select().from(parts).where(eq(parts.id, request.partId)).for("share");
-    if (part.status !== "ready" || part.analyzedAt?.toISOString() !== answer.analyzedAt) {
-      return { error: "The customer changed this part. Reload the page to see its new size." };
-    }
+    if (versionOf(request, part) !== seen)
+      return { error: "Something changed since you opened this page. Reload it and look again." };
+    const problem = await change(tx, request, part);
+    return problem ?? { sent: { email: request.contactEmail, partName: part.name } };
+  });
+}
 
-    const [table, stockId] =
-      configuration.process === "sheet"
-        ? [sheetStock, configuration.sheetStockId]
-        : [tubeStock, configuration.tubeStockId];
-    const [stock] = await tx.select({ id: table.id }).from(table).where(eq(table.id, stockId));
-    if (!stock) return { error: "Choose a material" };
-    const offered = await tx.select().from(services).where(eq(services.active, true));
-    for (const { serviceId, optionId } of configuration.services) {
-      const service = offered.find(({ id }) => id === serviceId);
-      if (!service) return { error: "One of the services is no longer offered" };
-      if (service.options.length > 0 && !service.options.some(({ id }) => id === optionId))
-        return { error: `Choose an option for ${service.name.toLowerCase()}` };
-    }
-
+/** Saves the price and links it to the request. Answering again replaces the price on offer. */
+export const answerRequest = (requestId: string, answer: Answer): Promise<Outcome> =>
+  changeRequest(requestId, answer.seen, async (tx, request, part) => {
+    // A file nobody could read can still be quoted. It just has no measurements to keep.
+    if (part.status !== "ready" && part.status !== "failed")
+      return { error: "This part is being measured. Try in a minute." };
     const [quote] = await tx
       .insert(quotes)
       .values({
         partId: part.id,
         source: "custom",
-        configuration,
-        quantity,
-        unitPriceCents,
-        totalCents,
+        configuration: { process: "custom", description: answer.description },
+        analysis: part.status === "ready" ? part.analysis : null,
+        quantity: answer.quantity,
+        unitPriceCents: answer.unitPriceCents,
+        totalCents: answer.unitPriceCents * answer.quantity,
+        shippingCents: answer.shippingCents,
+        unitWeightLb: answer.unitWeightLb,
+        unitSizeIn: answer.unitSizeIn,
         productionDays: answer.productionDays,
         expiresAt: new Date(Date.now() + answer.validDays * DAY_MS),
       })
       .returning({ id: quotes.id });
     await tx
       .update(customQuoteRequests)
-      .set({ status: "answered", quoteId: quote.id })
-      .where(eq(customQuoteRequests.id, requestId));
-    return { sent: { email: request.contactEmail, partName: part.name } };
+      .set({ status: "answered", quoteId: quote.id, reply: answer.reply })
+      .where(eq(customQuoteRequests.id, request.id));
   });
-}
 
 /** A request that already has a price can't be declined: the customer may be buying it. */
-export async function declineRequest(
+export const declineRequest = (
   requestId: string,
-): Promise<{ sent: Sent } | { error: string }> {
-  const [declined] = await db()
-    .update(customQuoteRequests)
-    .set({ status: "declined" })
-    .where(
-      and(
-        eq(customQuoteRequests.id, requestId),
-        inArray(customQuoteRequests.status, REQUEST_TABS.open.statuses),
-      ),
-    )
-    .returning({ email: customQuoteRequests.contactEmail, partId: customQuoteRequests.partId });
-  if (!declined) return { error: "This request has already been answered" };
-  const [part] = await db().select().from(parts).where(eq(parts.id, declined.partId));
-  return { sent: { email: declined.email, partName: part.name } };
-}
+  { reply, seen }: { reply: string; seen: string },
+): Promise<Outcome> =>
+  changeRequest(requestId, seen, async (tx, request) => {
+    if (request.status === "answered" || request.status === "declined")
+      return { error: "This request has already been answered" };
+    await tx
+      .update(customQuoteRequests)
+      .set({ status: "declined", reply })
+      .where(eq(customQuoteRequests.id, request.id));
+  });
 
 /** Writing a note on a new request also marks it as being worked on. */
 export async function saveNote(requestId: string, adminNote: string) {
@@ -217,6 +171,7 @@ export async function getMyRequest(id: string, ownerId: string) {
       quantity: customQuoteRequests.quantity,
       contactEmail: customQuoteRequests.contactEmail,
       reasons: customQuoteRequests.reasons,
+      reply: customQuoteRequests.reply,
       createdAt: customQuoteRequests.createdAt,
       quote: {
         id: quotes.id,
@@ -224,6 +179,7 @@ export async function getMyRequest(id: string, ownerId: string) {
         quantity: quotes.quantity,
         unitPriceCents: quotes.unitPriceCents,
         totalCents: quotes.totalCents,
+        shippingCents: quotes.shippingCents,
         productionDays: quotes.productionDays,
         expiresAt: quotes.expiresAt,
       },
@@ -240,7 +196,24 @@ export async function getMyRequest(id: string, ownerId: string) {
     quote: quote && {
       ...quote,
       expired: quote.expiresAt <= new Date(),
-      chosen: await describeConfiguration(quote.configuration),
+      included: (await describeConfiguration(quote.configuration)).material,
     },
   };
+}
+
+/** Who to tell about a new request, and what about. Undefined when it's gone. */
+export async function getAnnouncement(requestId: string) {
+  const [[request], admins] = await Promise.all([
+    db()
+      .select({
+        partName: parts.name,
+        quantity: customQuoteRequests.quantity,
+        contactName: customQuoteRequests.contactName,
+      })
+      .from(customQuoteRequests)
+      .innerJoin(parts, eq(parts.id, customQuoteRequests.partId))
+      .where(eq(customQuoteRequests.id, requestId)),
+    db().select({ email: user.email }).from(user).where(eq(user.role, "admin")),
+  ]);
+  return request && { ...request, emails: admins.map(({ email }) => email) };
 }

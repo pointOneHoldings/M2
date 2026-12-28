@@ -46,7 +46,7 @@ export function CartLine({ line }: { line: CartLineView }) {
           </h2>
           <p className="font-medium tabular-nums">{formatCents(line.totalCents)}</p>
         </div>
-        <p className="text-sm text-muted">{line.description}</p>
+        <p className="text-sm whitespace-pre-line text-muted">{line.description}</p>
         <p className="text-sm text-muted">{formatSize(line.sizeIn)}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-sm">
           {isCustom ? (

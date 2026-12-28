@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { partAnalysisSchema } from "@/contracts/cad";
-import { customQuoteRequests, db, files, parts, quotes, sheetStock, user } from "@/db";
+import { customQuoteRequests, db, files, parts, quotes, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
 import unsupported from "../../../contracts/cad-reader/examples/response.unsupported-step.json";
 import { emptyDatabase } from "../../../tests/empty-database";
-import { parseAnswer, type Answer } from "./schema";
+import { answerSchema, type Answer } from "./schema";
 import {
   answerRequest,
   countOpenRequests,
@@ -13,6 +13,7 @@ import {
   getMyRequest,
   listRequests,
   saveNote,
+  versionOf,
 } from "./store";
 
 const analyzedAt = new Date("2026-01-02T03:04:05.678Z");
@@ -52,17 +53,29 @@ beforeEach(async () => {
     })
     .returning();
   requestId = request.id;
-  const [stock] = await db().select().from(sheetStock);
   answer = {
-    configuration: { process: "sheet", sheetStockId: stock.id, bends: null, services: [] },
+    description: "Titanium grade 5, 1/4 in",
     quantity: 5,
     unitPriceCents: 1234,
+    shippingCents: 9900,
+    unitWeightLb: 2.5,
+    unitSizeIn: [10, 4, 0.25],
     productionDays: 7,
     validDays: 14,
-    message: "",
-    analyzedAt: analyzedAt.toISOString(),
+    reply: "Includes welding",
+    seen: versionOf(request, part),
   };
 });
+
+/** What an admin who opens the page now is looking at. */
+async function seenNow() {
+  const [row] = await db()
+    .select({ request: customQuoteRequests, part: parts })
+    .from(customQuoteRequests)
+    .innerJoin(parts, eq(parts.id, customQuoteRequests.partId));
+  return versionOf(row.request, row.part);
+}
+
 afterAll(emptyDatabase);
 
 test("an answer gives the customer a price to buy, and can be replaced", async () => {
@@ -74,16 +87,27 @@ test("an answer gives the customer a price to buy, and can be replaced", async (
   const mine = await getMyRequest(requestId, "owner");
   expect(mine).toMatchObject({
     status: "answered",
-    quote: { totalCents: 6170, expired: false, productionDays: 7 },
+    reply: "Includes welding",
+    quote: {
+      totalCents: 6170,
+      shippingCents: 9900,
+      included: "Titanium grade 5, 1/4 in",
+      expired: false,
+      productionDays: 7,
+    },
   });
   expect(mine).not.toHaveProperty("adminNote");
   expect(await getMyRequest(requestId, "someone else")).toBeNull();
   expect(await countOpenRequests()).toBe(0);
 
-  await answerRequest(requestId, { ...answer, unitPriceCents: 1000 });
+  // A second admin still has the old page open.
+  expect(await answerRequest(requestId, answer)).toHaveProperty("error");
+  await answerRequest(requestId, { ...answer, unitPriceCents: 1000, seen: await seenNow() });
   expect((await getMyRequest(requestId, "owner"))?.quote?.totalCents).toBe(5000);
   expect(await db().select().from(quotes)).toHaveLength(2);
-  expect(await declineRequest(requestId)).toHaveProperty("error");
+  expect(await declineRequest(requestId, { reply: "No", seen: await seenNow() })).toEqual({
+    error: "This request has already been answered",
+  });
 });
 
 test("a part measured again since the page was opened isn't priced", async () => {
@@ -92,59 +116,46 @@ test("a part measured again since the page was opened isn't priced", async () =>
   expect(await db().select().from(quotes)).toHaveLength(0);
 });
 
-test("an answer needs real materials, services and options", async () => {
-  const configured = (changes: object) =>
-    answerRequest(requestId, {
-      ...answer,
-      configuration: { ...answer.configuration, ...changes } as Answer["configuration"],
-    });
-  expect(await configured({ sheetStockId: crypto.randomUUID() })).toHaveProperty("error");
-  expect(await configured({ services: [{ serviceId: "welding", optionId: null }] })).toHaveProperty(
-    "error",
-  );
-  expect(
-    await configured({ services: [{ serviceId: "powder-coat", optionId: null }] }),
-  ).toHaveProperty("error");
+test("the customer sees why we declined", async () => {
+  await declineRequest(requestId, { reply: "Too thick for our laser", seen: answer.seen });
+  expect(await getMyRequest(requestId, "owner")).toMatchObject({
+    status: "declined",
+    reply: "Too thick for our laser",
+    quote: null,
+  });
 });
 
 test("a note marks a new request as in review, but doesn't reopen an old one", async () => {
   await saveNote(requestId, "Ask about the radius");
   expect((await listRequests("open"))[0].status).toBe("in_review");
-  await declineRequest(requestId);
+  await declineRequest(requestId, { reply: "No", seen: await seenNow() });
   await saveNote(requestId, "Too thick");
   expect((await listRequests("declined"))[0].status).toBe("declined");
 });
 
-test("the form becomes a configuration", () => {
-  const stockId = crypto.randomUUID();
-  const form = new FormData();
-  for (const [name, value] of [
-    ["stock", `sheet:${stockId}`],
-    ["quantity", "1,000"],
-    ["unitPrice", "$12.50"],
-    ["productionDays", "5"],
-    ["validDays", "30"],
-    ["message", ""],
-    ["analyzedAt", "x"],
-    ["service", "powder-coat"],
-    ["option:powder-coat", "safety-red"],
-    ["option:deburring", ""],
-    ["bendAngle", "90"],
-    ["bendDirection", "up"],
-  ])
-    form.append(name, value);
-  expect(parseAnswer(form)).toMatchObject({
-    answer: {
-      quantity: 1000,
-      unitPriceCents: 1250,
-      configuration: {
-        process: "sheet",
-        sheetStockId: stockId,
-        bends: [{ angleDeg: 90, direction: "up" }],
-        services: [{ serviceId: "powder-coat", optionId: "safety-red" }],
-      },
-    },
+test("the form accepts numbers as people write them", () => {
+  const form = {
+    description: " Mild steel ",
+    quantity: "1,000",
+    unitPrice: "$12.50",
+    shipping: "",
+    unitWeightLb: "1.5",
+    length: "2",
+    width: "10",
+    height: "0.25",
+    productionDays: "5",
+    validDays: "30",
+    reply: "",
+    seen: "x",
+  };
+  expect(answerSchema.parse(form)).toMatchObject({
+    description: "Mild steel",
+    quantity: 1000,
+    unitPriceCents: 1250,
+    shippingCents: null,
+    unitSizeIn: [10, 2, 0.25],
   });
-  form.set("bendAngle", "");
-  expect(parseAnswer(form)).toHaveProperty("error");
+  expect(answerSchema.parse({ ...form, shipping: "0" }).shippingCents).toBe(0);
+  for (const missing of ["description", "unitPrice", "unitWeightLb", "height"])
+    expect(answerSchema.safeParse({ ...form, [missing]: "" }).success).toBe(false);
 });

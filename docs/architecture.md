@@ -58,9 +58,10 @@ Other code uses only these. Server functions come from `src/features/<name>/inde
 priceConfiguration(input: { partId: string; ownerId: string; configuration: PartConfiguration; quantity: number }): Promise<PriceResult>
 /** Works the price out again. Never accepts one from the browser. */
 saveQuote(input: /* the same */): Promise<{ quote: SavedQuote } | { issues: ConfigurationIssue[] }>
+/** What's on offer, checked against this part. Safe for the browser. */
 getPartOptions(input: { partId: string; ownerId: string }): Promise<PartOptions | null>
 getActiveRateCard(): Promise<RateCard | null> // server only: it holds the margin
-describeConfiguration(configuration: PartConfiguration): Promise<{ material: string; services: string[] }>
+describeConfiguration(configuration: QuotedConfiguration): Promise<{ material: string; services: string[] }>
 
 // parts
 getPart(input: { partId: string; ownerId: string }): Promise<Part | null>
@@ -71,8 +72,9 @@ addQuoteToCart(quoteId: string): Promise<{ ok: true } | { ok: false; message: st
 // cart
 getCartItem(itemId: string): Promise<SavedQuote | null> // so the configurator can edit a cart line
 
-// admin
-requestCustomQuote(input: { ownerId: string; partId: string; configuration: PartConfiguration | null; quantity: number; contactName: string; contactEmail: string; message: string; reasons: string[] }): Promise<void>
+// custom-quotes
+/** Emails the admins. Call it once the request is saved. Never throws. */
+announceRequest(requestId: string): Promise<void>
 ```
 
 Answering a custom quote saves a `quotes` row with `source: "custom"` directly, because `saveQuote` only knows the rates.
@@ -81,8 +83,9 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 
 - Sheet is charged for the rectangle around the flat part, tube for its length, both times the waste factor.
 - Setup is charged once per line and spread over the quantity.
-- The largest quantity discount reached comes off the selling price. If that lands below cost, the part goes to a custom quote.
+- The largest quantity discount reached comes off the selling price. That comes out of the margin. A price below cost goes to a custom quote, and the admin refuses a discount larger than the margin.
 - Unit prices round up to the cent.
+- A bend has to be within the sheet's angle, radius and length limits. The reader doesn't report flange lengths or how close holes are to a bend, so those aren't checked.
 - An issue is marked `fix` only when another material would really work. Otherwise it's `custom_quote`.
 
 ## Orders

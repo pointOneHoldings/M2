@@ -78,16 +78,15 @@ export default async function AdminPage() {
           ) : (
             <p className="mt-2 text-muted">There are no rates yet, so nothing can be priced.</p>
           )}
-          {/* Only the starter catalog makes a card without an author. */}
-          {card && !card.createdBy && (
+          {card?.placeholder && (
             <p className="mt-2 text-sm text-danger">
-              These rates are made up. Replace them before you sell anything.
+              Some of these rates are placeholders. Replace them before you sell anything.
             </p>
           )}
           {unrated > 0 && (
             <p className="mt-2 text-sm">
-              {unrated} {unrated === 1 ? "item has" : "items have"} no rate, so customers can’t
-              choose {unrated === 1 ? "it" : "them"}.
+              {unrated} {unrated === 1 ? "item" : "items"} in the catalog without a rate, so
+              customers can’t choose {unrated === 1 ? "it" : "them"}.
             </p>
           )}
           <Link href="/admin/rates" className="mt-4 inline-block text-sm text-accent underline">

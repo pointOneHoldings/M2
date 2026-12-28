@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { carts, db, orderEvents, orders, parts, quotes, rateCards, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
@@ -12,7 +12,7 @@ import { getJob, getJobFile, sendJob } from "./jobs";
 import { markDelivered, shipOrder } from "./lifecycle";
 import { approve, closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
 import { checkoutSchema, placeOrder } from "./place-order";
-import { getOrder } from "./queries";
+import { getOrder, listOrders } from "./queries";
 import { checkoutSessionParams, stripe } from "./stripe";
 
 vi.mock("@/server/email", () => ({ sendEmail: vi.fn() }));
@@ -22,12 +22,18 @@ const ownerId = "owner";
 const mail = vi.mocked(sendEmail);
 const sentTo = (to: string) => mail.mock.calls.map(([email]) => email).filter((e) => e.to === to);
 const toShop = () => sentTo("shop@example.com");
+const toAdmin = () => sentTo("admin@example.com");
 const toCustomer = () => sentTo("buyer@example.com");
 
 beforeAll(async () => {
   await emptyDatabase();
   await seedCatalog(db());
-  await db().insert(user).values({ id: ownerId, name: "Owner", email: "owner@example.com" });
+  await db()
+    .insert(user)
+    .values([
+      { id: ownerId, name: "Owner", email: "owner@example.com" },
+      { id: "admin", name: "Admin", email: "admin@example.com", role: "admin" },
+    ]);
 });
 beforeEach(async () => {
   await db().delete(carts);
@@ -144,6 +150,7 @@ test("a large order waits for an admin, who can approve it", async () => {
   await db().update(rateCards).set({ reviewOrderCents: null });
   expect((await reload(order.id)).status).toBe("in_review");
   expect(toShop()).toHaveLength(0);
+  expect(toAdmin().map((email) => email.subject)).toEqual([`Order ${order.number} needs checking`]);
 
   expect(await approve(order.id, ownerId)).toBe(true);
   expect(await approve(order.id, ownerId)).toBe(false);
@@ -186,6 +193,11 @@ test("a failed job email leaves the order ready to send again", async () => {
   });
   await pay(order);
   expect((await reload(order.id)).status).toBe("paid");
+  expect(
+    toAdmin()
+      .map((email) => email.text)
+      .join(),
+  ).toContain(`/admin/orders/${order.id}`);
   mail.mockReset();
   expect(await sendJob(order.id)).toBe("sent");
   expect((await reload(order.id)).status).toBe("in_production");
@@ -208,15 +220,73 @@ test("the job sheet has the files and address but no prices, and closes on a ref
   expect(toCustomer().at(-1)?.subject).toContain("refunded");
 });
 
-test("a refund made in Stripe is recorded, but a partial one isn't", async () => {
+test("a refund made in Stripe is recorded, and a partial one leaves the order going", async () => {
   const { order } = await newOrder();
+  const refund = (refunded: boolean, orderId = order.id) =>
+    handleStripeEvent(
+      event("charge.refunded", {
+        metadata: { order_id: orderId },
+        refunded,
+        amount_refunded: 1250,
+      }),
+    );
+  // Before the payment is recorded, Stripe has to come back later.
+  await expect(refund(true)).rejects.toThrow("before it was paid");
   await pay(order);
-  const refund = (refunded: boolean) =>
-    handleStripeEvent(event("charge.refunded", { payment_intent: `pi_${order.id}`, refunded }));
+  await refund(false);
   await refund(false);
   expect((await reload(order.id)).status).toBe("in_production");
+  const { events } = (await getOrder(order.id, null, order.accessToken))!;
+  expect(events.filter((e) => e.message.includes("$12.50"))).toHaveLength(1);
+  await refund(true);
   await refund(true);
   expect((await reload(order.id)).status).toBe("refunded");
+  expect(toCustomer().filter((email) => email.subject.includes("refunded"))).toHaveLength(1);
+  await refund(true, "someone else's");
+});
+
+test("Stripe's next try finishes what a crash cut short", async () => {
+  const { order } = await newOrder();
+  mail.mockRejectedValue(new Error("mail is down"));
+  await pay(order);
+  expect((await reload(order.id)).status).toBe("paid");
+  mail.mockReset();
+  await pay(order);
+  await pay(order);
+  expect((await reload(order.id)).status).toBe("in_production");
+  expect(toCustomer()).toHaveLength(1);
+  expect(toShop()).toHaveLength(1);
+});
+
+test("paying twice for the same cart is held for a person", async () => {
+  await fillCart();
+  const input = await checkoutInput();
+  const [first, second] = [await placeOrder(ownerId, input), await placeOrder(ownerId, input)];
+  if (!("order" in first && "order" in second)) throw new Error("Not placed");
+  await pay(first.order);
+  await pay(second.order);
+  expect((await reload(first.order.id)).status).toBe("in_production");
+  expect((await reload(second.order.id)).status).toBe("in_review");
+});
+
+test("many customers can check out at the same moment", async () => {
+  await fillCart();
+  const input = await checkoutInput();
+  const placed = await Promise.all(Array.from({ length: 50 }, () => placeOrder(ownerId, input)));
+  await Promise.all(placed.map((result) => "order" in result && pay(result.order)));
+  expect(toCustomer()).toHaveLength(50);
+}, 20_000);
+
+test("order lists come in pages", async () => {
+  const seen: number[] = [];
+  let before: number | undefined;
+  do {
+    const page = await listOrders(ownerId, before);
+    seen.push(...page.orders.map((order) => order.number));
+    before = page.older ?? undefined;
+  } while (before);
+  expect(seen.length).toBeGreaterThan(50);
+  expect(seen).toEqual([...new Set(seen)].sort((a, b) => b - a));
 });
 
 test("our refund goes to Stripe, and a refusal leaves the order alone", async () => {
@@ -226,6 +296,12 @@ test("our refund goes to Stripe, and a refusal leaves the order alone", async ()
   vi.mocked(stripe).mockReturnValue({ refunds: { create } } as unknown as Stripe);
   await expect(refundOrder(order.id, ownerId)).rejects.toThrow("no balance");
   expect((await reload(order.id)).status).toBe("in_production");
+  create.mockRejectedValueOnce(
+    new Stripe.errors.StripeInvalidRequestError({
+      type: "invalid_request_error",
+      code: "charge_already_refunded",
+    }),
+  );
   await refundOrder(order.id, ownerId);
   expect(create.mock.lastCall?.[0]).toEqual({ payment_intent: `pi_${order.id}` });
   expect((await reload(order.id)).status).toBe("refunded");

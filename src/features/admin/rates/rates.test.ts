@@ -40,11 +40,12 @@ test("two people can't overwrite each other", async () => {
   expect(await save()).toEqual({ conflict: true });
 });
 
-test("rates of switched-off stock survive a save, and unticked stock loses its rate", async () => {
+test("hidden stock stays in the editor, and unticked stock loses its rate", async () => {
   const [hidden, dropped] = await db().select().from(sheetStock);
   await db().update(sheetStock).set({ active: false }).where(eq(sheetStock.id, hidden.id));
-  draft = (await getEditorData(cardId))!.draft;
-  expect(draft.sheets).not.toHaveProperty(hidden.id);
+  const data = (await getEditorData(cardId))!;
+  expect(data.sheets.find(({ id }) => id === hidden.id)?.label).toMatch(/ \(hidden\)$/);
+  draft = data.draft;
   draft.sheets[dropped.id] = { offered: false };
   const result = await save();
   if (!("cardId" in result)) throw new Error("Expected a card");
@@ -62,11 +63,12 @@ test("the first rates can be saved with no card in force", async () => {
   const filled = draft;
   draft = (await getEditorData(null))!.draft;
   expect(Object.values(draft.sheets).every(({ offered }) => !offered)).toBe(true);
-  draft = { ...filled, discounts: [{ minQuantity: "1,000", discount: "5%" }] };
+  draft = { ...filled, discounts: [{ minQuantity: "25", discount: "5%" }] };
   expect(await save(null)).toHaveProperty("cardId");
-  expect((await getActiveRateCard())!.quantityDiscounts).toEqual([
-    { minQuantity: 1000, discount: 0.05 },
-  ]);
+  const card = (await getActiveRateCard())!;
+  expect(card.quantityDiscounts).toEqual([{ minQuantity: 25, discount: 0.05 }]);
+  // The quantity that starts the discount is shown without being asked for.
+  expect(card.quantityBreaks).toEqual([1, 2, 10, 25, 50, 100, 1000]);
 });
 
 test("mistakes are named where they were made", () => {
@@ -79,6 +81,8 @@ test("mistakes are named where they were made", () => {
     });
   expect(errorsOf(draft)).toEqual({});
   expect(errorsOf({ ...draft, margin: "100" })).toHaveProperty("margin");
+  expect(errorsOf({ ...draft, breaks: "1, two" })).toHaveProperty("breaks");
+  expect(withRow({ maxBendAngleDeg: "" })).toHaveProperty([`sheets.${id}.values.maxBendAngleDeg`]);
   expect(errorsOf({ ...draft, minOrder: "" })).toHaveProperty("minOrder");
   for (const typo of ["1,5", "-1", "abc", "1e3", ".", "NaN", "Infinity", ""]) {
     expect(withRow({ setup: typo })).toHaveProperty([`sheets.${id}.values.setup`]);
@@ -87,7 +91,15 @@ test("mistakes are named where they were made", () => {
   expect(withRow({ bendEach: "", bendSetup: "10" })).toHaveProperty([
     `sheets.${id}.values.bendEach`,
   ]);
-  expect(withRow({ bendEach: "", bendSetup: "", maxBendLengthIn: "" })).toEqual({});
+  expect(
+    withRow({
+      bendEach: "",
+      bendSetup: "",
+      maxBendLengthIn: "",
+      maxBendAngleDeg: "",
+      maxBendRadiusIn: "",
+    }),
+  ).toEqual({});
 });
 
 test("a discount can't sell below cost", () => {

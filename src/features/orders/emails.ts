@@ -1,7 +1,7 @@
 /** Plain-text emails about an order. */
 import "server-only";
 import { eq } from "drizzle-orm";
-import { db, orders, shipments, type Queryable } from "@/db";
+import { db, orders, shipments, user, type Queryable } from "@/db";
 import { formatCents, formatDate } from "@/lib/format";
 import { siteConfig } from "@/lib/site";
 import { sendEmail } from "@/server/email";
@@ -114,18 +114,17 @@ export async function confirmOrder(orderId: string): Promise<boolean> {
   }
 }
 
-/** Tells us about a paid order that won't move until a person does something. Never throws. */
+/** Tells the admins about a paid order that won't move until a person does something. Never throws. */
 export async function askForHelp(orderId: string) {
   try {
     const [order] = await db().select().from(orders).where(eq(orders.id, orderId));
-    await sendEmail({
-      to: siteConfig.supportEmail,
-      subject:
-        order.status === "in_review"
-          ? `Order ${order.number} needs checking`
-          : `Order ${order.number} wasn't sent to the shop`,
-      text: `It's paid for and waiting for you:\n${env().APP_URL}/admin/orders/${orderId}`,
-    });
+    const admins = await db().select({ to: user.email }).from(user).where(eq(user.role, "admin"));
+    const subject =
+      order.status === "in_review"
+        ? `Order ${order.number} needs checking`
+        : `Order ${order.number} wasn't sent to the shop`;
+    const text = `It's paid for and waiting for you:\n${env().APP_URL}/admin/orders/${orderId}`;
+    await Promise.all(admins.map(({ to }) => sendEmail({ to, subject, text })));
   } catch (error) {
     console.error(`Could not email us about order ${orderId}`, error);
   }

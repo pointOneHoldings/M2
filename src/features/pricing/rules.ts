@@ -6,6 +6,8 @@ import type { Catalog, ServiceOffer, StockOffer } from "./catalog";
 
 /** Absorbs rounding in the file and the database when comparing with a limit. */
 const LIMIT_TOLERANCE_IN = 0.001;
+/** Absorbs rounding in the file: a bend drawn at 90 may be measured as 90.02. */
+const ANGLE_TOLERANCE_DEG = 0.5;
 /** How far a tube's outside may be from the stock size and still be that stock. */
 const TUBE_SIDE_TOLERANCE_IN = 0.02;
 
@@ -47,8 +49,17 @@ export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
   return [];
 }
 
+/** Each bend's angle: the file's, or the customer's where the file leaves it open. */
+const bendAngles = (analysis: PartAnalysis, configuration?: PartConfiguration) =>
+  analysis.bends.map(
+    ({ angleDeg }, index) =>
+      angleDeg ??
+      (configuration?.process === "sheet" ? configuration.bends?.[index]?.angleDeg : null) ??
+      null,
+  );
+
 /** Whether a part that passed `checkPart` can be made from this stock. */
-function stockProblems(analysis: PartAnalysis, offer: StockOffer) {
+function stockProblems(analysis: PartAnalysis, offer: StockOffer, angles: (number | null)[]) {
   const problems: { code: ConfigurationIssueCode; message: string }[] = [];
   const add = (code: ConfigurationIssueCode, message: string) => problems.push({ code, message });
   const name = `${offer.material.name} ${offer.material.grade}, ${offer.stock.label}`;
@@ -80,11 +91,25 @@ function stockProblems(analysis: PartAnalysis, offer: StockOffer) {
     if (analysis.kind === "bent") {
       const longest = Math.max(...analysis.bends.map((bend) => bend.lengthIn));
       if (rate.bendEach === null) add("bend_not_available", `We don't bend ${name}.`);
-      else if (rate.maxBendLengthIn !== null && longest > rate.maxBendLengthIn + LIMIT_TOLERANCE_IN)
-        add(
-          "bend_too_long",
-          `The longest bend is ${inches(longest)} in. In ${name} we bend up to ${inches(rate.maxBendLengthIn)} in.`,
-        );
+      else {
+        if (longest > rate.maxBendLengthIn! + LIMIT_TOLERANCE_IN)
+          add(
+            "bend_too_long",
+            `The longest bend is ${inches(longest)} in. In ${name} we bend up to ${inches(rate.maxBendLengthIn!)} in.`,
+          );
+        const sharpest = Math.max(...angles.map((angle) => angle ?? 0));
+        if (sharpest > rate.maxBendAngleDeg! + ANGLE_TOLERANCE_DEG)
+          add(
+            "bend_not_available",
+            `The sharpest bend turns ${inches(sharpest)}°. In ${name} we bend up to ${inches(rate.maxBendAngleDeg!)}°.`,
+          );
+        const roundest = Math.max(...analysis.bends.map((bend) => bend.insideRadiusIn ?? 0));
+        if (roundest > rate.maxBendRadiusIn! + LIMIT_TOLERANCE_IN)
+          add(
+            "bend_not_available",
+            `The roundest bend has an inside radius of ${inches(roundest)} in. In ${name} we bend up to ${inches(rate.maxBendRadiusIn!)} in.`,
+          );
+      }
     }
   } else {
     const { rate, stock } = offer;
@@ -119,14 +144,55 @@ function stockProblems(analysis: PartAnalysis, offer: StockOffer) {
   return problems;
 }
 
+type Problem = ReturnType<typeof stockProblems>[number];
+
+/** One reason for the whole part, for when no single material has been picked. */
+function noStockFits(
+  analysis: PartAnalysis,
+  checked: { problems: Problem[] }[],
+): ConfigurationIssue {
+  const isMismatch = ({ code }: Problem) =>
+    code === "thickness_mismatch" || code === "profile_mismatch";
+  const rightStock = checked.filter(({ problems }) => !problems.some(isMismatch));
+  const codes = new Set(
+    (rightStock.length > 0 ? rightStock : checked).map(({ problems }) => problems[0].code),
+  );
+  // Different materials can fail for different reasons. Then no one reason is the answer.
+  const code = codes.size === 1 ? [...codes][0] : "not_offered";
+  const messages: Partial<Record<ConfigurationIssueCode, string>> = {
+    thickness_mismatch: `We don't stock sheet that is ${inches(analysis.thicknessIn ?? 0)} in thick.`,
+    profile_mismatch: "We don't stock tube in this shape, size and wall.",
+    too_large: "This part is larger than we can cut from any of our materials.",
+    too_small: "This part is smaller than we can cut from any of our materials.",
+    hole_too_small: "The smallest cutout is too small for all of our materials.",
+    bend_not_available: "We can't make these bends in any of our materials.",
+    bend_too_long: "The longest bend is too long for all of our materials.",
+  };
+  return issue(
+    code,
+    messages[code] ?? "None of the materials we offer right now suit this part.",
+    "custom_quote",
+  );
+}
+
 /**
  * Checks a part that passed `checkPart` against all the stock for its process. An issue is
- * only marked `fix` when some other stock really does work for this part.
+ * only marked `fix` when some other stock really does work for this part. Pass the
+ * configuration, if there is one, for the bend angles the customer chose.
  */
-export function checkStock(analysis: PartAnalysis, offers: StockOffer[]) {
-  const checked = offers.map((offer) => ({ offer, problems: stockProblems(analysis, offer) }));
+export function checkStock(
+  analysis: PartAnalysis,
+  offers: StockOffer[],
+  configuration?: PartConfiguration,
+) {
+  const angles = bendAngles(analysis, configuration);
+  const checked = offers.map((offer) => ({
+    offer,
+    problems: stockProblems(analysis, offer, angles),
+  }));
   const resolution = checked.some(({ problems }) => problems.length === 0) ? "fix" : "custom_quote";
   return {
+    blocked: resolution === "fix" ? [] : [noStockFits(analysis, checked)],
     notOffered: issue("not_offered", "We don't offer this material right now.", resolution),
     issuesByStockId: new Map(
       checked.map(({ offer, problems }) => [
@@ -137,16 +203,27 @@ export function checkStock(analysis: PartAnalysis, offers: StockOffer[]) {
   };
 }
 
-/** Whether the customer has filled in the bends that the file left open. */
+/** Whether every bend has an angle and direction, and the customer's agree with the file's. */
 export function checkBends(analysis: PartAnalysis, configuration: PartConfiguration) {
   if (analysis.kind !== "bent" || configuration.process !== "sheet") return [];
+  const problem = (message: string) => [issue("bend_angle_missing", message, "fix")];
   const chosen = configuration.bends;
   const complete = chosen
     ? chosen.length === analysis.bends.length
     : analysis.bends.every((bend) => bend.angleDeg !== null && bend.direction !== null);
-  return complete
+  if (!complete) return problem("Choose an angle and direction for every bend.");
+  // The flat size was measured for the file's bends, so another angle would make another part.
+  const changed = analysis.bends.findIndex(({ angleDeg, direction }, index) => {
+    const choice = chosen?.[index];
+    if (!choice) return false;
+    return (
+      (angleDeg !== null && Math.abs(choice.angleDeg - angleDeg) > ANGLE_TOLERANCE_DEG) ||
+      (direction !== null && choice.direction !== direction)
+    );
+  });
+  return changed === -1
     ? []
-    : [issue("bend_angle_missing", "Choose an angle and direction for every bend.", "fix")];
+    : problem(`Bend ${changed + 1} doesn't match your file. Change the file to change the bend.`);
 }
 
 export const checkServiceForPart = (

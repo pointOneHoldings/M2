@@ -8,14 +8,17 @@ import { siteConfig } from "@/lib/site";
 import { sendEmail, type Email } from "@/server/email";
 import { env } from "@/server/env";
 import { requireAdmin } from "@/server/session";
-import { declineSchema, noteSchema, parseAnswer } from "./schema";
+import { answerSchema, declineSchema, noteSchema } from "./schema";
 import { answerRequest, declineRequest, saveNote } from "./store";
 
-/** The answer is saved by now, so a failed email is reported rather than thrown. */
+/**
+ * The answer is saved by now, so a failed email is reported rather than thrown. The page isn't
+ * refreshed then, because that would take the form and this message away.
+ */
 async function notify(email: Email, done: string): Promise<FormResult> {
-  refresh();
   try {
     await sendEmail(email);
+    refresh();
     return { message: `${done} We emailed ${email.to}.` };
   } catch (error) {
     console.error("Custom quote email failed", error);
@@ -30,21 +33,21 @@ const paragraphs = (...lines: (string | false)[]) => lines.filter(Boolean).join(
 export async function sendAnswer(requestId: string, form: FormData): Promise<FormResult> {
   await requireAdmin();
   const id = z.uuid().parse(requestId);
-  const parsed = parseAnswer(form);
-  if ("error" in parsed) return parsed;
-  const { answer } = parsed;
+  const parsed = answerSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const answer = parsed.data;
   const result = await answerRequest(id, answer);
   if ("error" in result) return result;
   const { email, partName } = result.sent;
-  const { quantity, unitPriceCents, validDays } = answer;
+  const { quantity, unitPriceCents, shippingCents, validDays } = answer;
   return notify(
     {
       to: email,
       subject: `Your price for ${partName}`,
       text: paragraphs(
-        `We priced ${partName}: ${money(unitPriceCents)} each for ${quantity}, ${money(unitPriceCents * quantity)} in total before shipping and tax.`,
-        answer.message,
-        `See what's included and order here: ${env().APP_URL}/quotes/${id}`,
+        `We priced ${partName}: ${money(unitPriceCents)} each for ${quantity}, ${money(unitPriceCents * quantity)} in total${shippingCents === null ? ", before shipping and tax" : `, plus ${money(shippingCents)} shipping and any tax`}.`,
+        answer.reply,
+        `See what's included and add it to your cart: ${env().APP_URL}/quotes/${id}`,
         `The price is good for ${validDays} ${validDays === 1 ? "day" : "days"}. Open the link in the browser you sent the request from, or sign in first if you have an account.`,
         siteConfig.name,
       ),
@@ -58,7 +61,7 @@ export async function sendDecline(requestId: string, form: FormData): Promise<Fo
   const id = z.uuid().parse(requestId);
   const parsed = declineSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const result = await declineRequest(id);
+  const result = await declineRequest(id, parsed.data);
   if ("error" in result) return result;
   const { email, partName } = result.sent;
   return notify(
@@ -67,7 +70,7 @@ export async function sendDecline(requestId: string, form: FormData): Promise<Fo
       subject: `About your request for ${partName}`,
       text: paragraphs(
         `Thanks for asking us about ${partName}. We can't make this one.`,
-        parsed.data.message,
+        parsed.data.reply,
         siteConfig.name,
       ),
     },

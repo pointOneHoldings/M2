@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button, Card, ErrorText, Field } from "@/components/ui";
-import { CellInput, NumberField } from "../fields";
+import { CellInput, Checkbox, NumberField } from "../fields";
 import { saveRates } from "./actions";
 import type { DraftErrors, RateDraft } from "./draft";
 import { SERVICE_FIELDS, SHEET_FIELDS, TUBE_FIELDS, type FieldSet } from "./fields";
@@ -42,6 +42,14 @@ const EMPTY_SHIPPING: Draft["shipping"][number] = {
   maxLengthIn: "",
   maxLengthPlusGirthIn: "",
 };
+
+/** What a discount does to the margin, once both are numbers. */
+function marginLeft(margin: string, discount: string) {
+  const left = 1 - (1 - Number(margin) / 100) / (1 - Number(discount) / 100);
+  return discount.trim() && left >= 0 && left < 1
+    ? `leaves a ${(left * 100).toFixed(1)}% margin`
+    : "";
+}
 
 export function RatesEditor({
   data,
@@ -128,7 +136,8 @@ export function RatesEditor({
       <Card>
         <h2 className="text-lg font-semibold">Quantity discounts</h2>
         <p className="mt-1 text-sm text-muted">
-          Taken off the selling price. The largest quantity reached applies.
+          Taken off the selling price, so they come out of your margin. The largest quantity reached
+          applies.
         </p>
         <ul className="mt-4 space-y-3">
           {draft.discounts.map((item, index) => (
@@ -149,6 +158,7 @@ export function RatesEditor({
                 onChange={(event) => setItem("discounts", index, { discount: event.target.value })}
               />
               % off
+              <span className="text-muted">{marginLeft(draft.margin, item.discount)}</span>
               <RemoveButton
                 label={`Remove discount ${index + 1}`}
                 onClick={() => removeItem("discounts", index)}
@@ -165,6 +175,17 @@ export function RatesEditor({
         >
           Add discount
         </Button>
+      </Card>
+
+      <Card>
+        <h2 className="mb-4 text-lg font-semibold">Quantities shown</h2>
+        <Field
+          label="Show customers a price for"
+          hint="Separate them with commas. Quantities that start a discount are added for you."
+          value={draft.breaks}
+          onChange={(event) => set({ breaks: event.target.value })}
+        />
+        {errors.breaks && <ErrorText>{errors.breaks}</ErrorText>}
       </Card>
 
       {table("sheets", "Sheet", SHEET_FIELDS)}
@@ -233,6 +254,11 @@ export function RatesEditor({
           maxLength={200}
           value={draft.note}
           onChange={(event) => set({ note: event.target.value })}
+        />
+        <Checkbox
+          label="Some of these are still placeholder numbers"
+          checked={draft.placeholder}
+          onChange={(event) => set({ placeholder: event.target.checked })}
         />
         {failure && <ErrorText>{failure}</ErrorText>}
         {Object.keys(errors).length > 0 && (
@@ -313,8 +339,10 @@ function RateTables({
               </tr>
             </thead>
             <tbody>
-              {groupRows.map((row) => {
+              {groupRows.map((row, index) => {
                 const value = values[row.id];
+                const above = index > 0 ? values[groupRows[index - 1].id] : undefined;
+                const blank = value.offered && Object.values(value.values).every((text) => !text);
                 return (
                   <tr key={row.id}>
                     <th
@@ -349,6 +377,17 @@ function RateTables({
                         />
                       </td>
                     ))}
+                    {blank && above?.offered && (
+                      <td className="pb-2">
+                        <button
+                          type="button"
+                          onClick={() => onChange(row.id, { ...value, values: above.values })}
+                          className="h-9 px-2 text-sm whitespace-nowrap text-accent underline"
+                        >
+                          Copy the row above
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

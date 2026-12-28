@@ -12,8 +12,15 @@
     {
       "idx": 1,
       "version": "7",
-      "when": 1798435815857,
-      "tag": "0001_production_jobs",
+      "when": 1798435696308,
+      "tag": "0001_pricing_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798435841251,
+      "tag": "0002_production_jobs",
       "breakpoints": true
     }
   ]

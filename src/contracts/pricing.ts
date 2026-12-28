@@ -85,6 +85,8 @@ export type CostBreakdown = {
 /** What the store offers, checked against one part. Safe for the browser: it has no rates. */
 export type PartOptions = {
   process: "sheet" | "tube";
+  /** Why nothing on offer can be priced for this part. Empty when some stock works. */
+  blocked: ConfigurationIssue[];
   materials: OptionMaterial[];
   services: OptionService[];
 };

@@ -54,7 +54,13 @@ export function checkoutSessionParams(
     automatic_tax: { enabled: STRIPE_TAX === "on" },
     line_items: [
       ...items.map((item) =>
-        line(item.partName, item.description, item.unitPriceCents, item.quantity, TANGIBLE_GOODS),
+        line(
+          item.partName,
+          item.description.replaceAll("\n", ", "),
+          item.unitPriceCents,
+          item.quantity,
+          TANGIBLE_GOODS,
+        ),
       ),
       line(shippingName(order.shipping), "Shipping", order.shippingCents, 1, SHIPPING),
     ],

@@ -1,9 +1,9 @@
 /** Changes to a cart. The actions wrap these with who is asking. */
 import "server-only";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, ne, notExists, sql } from "drizzle-orm";
 import type { PartConfiguration } from "@/contracts/configuration";
 import type { ConfigurationIssue } from "@/contracts/pricing";
-import { cartItems, carts, db, parts, quotes } from "@/db";
+import { cartItems, carts, customQuoteRequests, db, parts, quotes } from "@/db";
 import { saveQuote } from "@/features/pricing";
 
 /** Stripe takes at most 100 lines, one of which is shipping. */
@@ -75,19 +75,49 @@ export async function addPart(input: {
   };
 }
 
+/** An admin can send a new price for a request, which then points at the new quote only. */
+const removeReplacedQuotes = (ownerId: string, partId: string, quoteId: string) =>
+  db()
+    .delete(cartItems)
+    .where(
+      and(
+        inArray(cartItems.cartId, activeCartIds(ownerId)),
+        inArray(
+          cartItems.quoteId,
+          db()
+            .select({ id: quotes.id })
+            .from(quotes)
+            .where(
+              and(
+                eq(quotes.partId, partId),
+                eq(quotes.source, "custom"),
+                ne(quotes.id, quoteId),
+                notExists(
+                  db()
+                    .select()
+                    .from(customQuoteRequests)
+                    .where(eq(customQuoteRequests.quoteId, quotes.id)),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
+
 /** For a price a person worked out. It's already saved, so it only has to be the customer's. */
 export async function addCustomQuote(
   ownerId: string,
   quoteId: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const [quote] = await db()
-    .select({ expiresAt: quotes.expiresAt })
+    .select({ partId: quotes.partId, expiresAt: quotes.expiresAt })
     .from(quotes)
     .innerJoin(parts, eq(parts.id, quotes.partId))
     .where(and(eq(quotes.id, quoteId), eq(quotes.source, "custom"), eq(parts.ownerId, ownerId)));
   if (!quote) return { ok: false, message: "We couldn't find that quote." };
   if (quote.expiresAt < new Date())
     return { ok: false, message: "This quote has expired. Please ask us for a new one." };
+  await removeReplacedQuotes(ownerId, quote.partId, quoteId);
   if (await putInCart(ownerId, quoteId)) return { ok: true };
   return { ok: false, message: `A cart holds up to ${MAX_CART_LINES} parts.` };
 }
