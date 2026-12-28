@@ -1,0 +1,157 @@
+"""What the geometry code hands back, in the shape contracts/cad-reader defines."""
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+Severity = Literal["info", "warning", "blocking"]
+Point = tuple[float, float, float]
+
+
+@dataclass
+class Warning:
+    code: str
+    severity: Severity
+    message: str
+    at: Point | None = None
+
+
+class Unreadable(Exception):
+    """The file itself is broken. Becomes a 422; the message is shown to the customer."""
+
+    def __init__(self, message: str, code: str = "file_unreadable"):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class Unsupported(Exception):
+    """The file opens but can't be measured reliably, so it goes to a custom quote."""
+
+    def __init__(self, code: str, message: str, at: Point | None = None):
+        super().__init__(message)
+        self.warning = Warning(code, "blocking", message, at)
+
+
+@dataclass
+class Bend:
+    angle_deg: float | None
+    inside_radius: float | None
+    length: float
+    direction: Literal["up", "down"] | None
+
+
+@dataclass
+class Hole:
+    shape: Literal["round", "slot", "other"]
+    width: float
+
+
+@dataclass
+class Tube:
+    profile: Literal["round", "square", "rect"]
+    width: float
+    height: float
+    wall: float
+    corner_radius: float | None
+    length: float
+    angled_ends: int
+
+
+@dataclass
+class Analysis:
+    """Every length is in inches."""
+
+    units: Literal["in", "mm"]
+    units_source: Literal["file", "override", "assumed"]
+    kind: Literal["flat", "bent", "tube", "unsupported"] = "unsupported"
+    size: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    flat_size: tuple[float, float] | None = None
+    thickness: float | None = None
+    area: float | None = None
+    volume: float | None = None
+    cut_length: float | None = None
+    cut_starts: int | None = None
+    holes: list[Hole] = field(default_factory=list)
+    bends: list[Bend] = field(default_factory=list)
+    tube: Tube | None = None
+    nominal_thickness: float | None = None
+    warnings: list[Warning] = field(default_factory=list)
+    glb: bytes | None = None
+    svg: str | None = None
+
+    def warn(self, code: str, severity: Severity, message: str, at: Point | None = None) -> None:
+        self.warnings.append(Warning(code, severity, message, at))
+
+    def make_unsupported(self, reason: Warning) -> None:
+        """Drop every measurement a price could be built from."""
+        self.kind = "unsupported"
+        self.flat_size = self.thickness = self.area = self.tube = None
+        self.cut_length = self.cut_starts = None
+        self.holes, self.bends = [], []
+        self.warnings.append(reason)
+
+    def to_contract(self) -> dict[str, Any]:
+        """The contract's `analysis` object. Preview flags are set again after upload."""
+        return {
+            "kind": self.kind,
+            "units": {"used": self.units, "source": self.units_source},
+            "sizeIn": [_round(v) for v in sorted(self.size, reverse=True)],
+            "flatSizeIn": self.flat_size
+            and [_round(v) for v in sorted(self.flat_size, reverse=True)],
+            "thicknessIn": _round(self.thickness),
+            "areaSqIn": _round(self.area),
+            "volumeCuIn": _round(self.volume),
+            "cutLengthIn": _round(self.cut_length),
+            "cutStarts": self.cut_starts,
+            "holes": _group_holes(self.holes),
+            "bends": [
+                {
+                    "angleDeg": None if b.angle_deg is None else round(b.angle_deg, 2),
+                    "insideRadiusIn": _round(b.inside_radius),
+                    "lengthIn": _round(b.length),
+                    "direction": b.direction,
+                }
+                for b in self.bends
+            ],
+            "tube": self.tube
+            and {
+                "profile": self.tube.profile,
+                "widthIn": _round(self.tube.width),
+                "heightIn": _round(self.tube.height),
+                "wallIn": _round(self.tube.wall),
+                "cornerRadiusIn": _round(self.tube.corner_radius),
+                "lengthIn": _round(self.tube.length),
+                "angledEnds": self.tube.angled_ends,
+            },
+            "previews": {
+                "glb": self.glb is not None,
+                "svg": self.svg is not None,
+                "nominalThicknessIn": self.nominal_thickness,
+            },
+            "warnings": [
+                {
+                    "code": w.code,
+                    "severity": w.severity,
+                    "message": w.message,
+                    "at": w.at and [round(float(v), 4) for v in w.at],
+                }
+                for w in self.warnings
+            ],
+        }
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(float(value), 4)
+
+
+def _group_holes(holes: list[Hole]) -> list[dict[str, Any]]:
+    counts: dict[tuple[str, float], int] = {}
+    for hole in holes:
+        # Float noise would otherwise put identical holes in separate groups.
+        key = (hole.shape, round(float(hole.width), 3))
+        counts[key] = counts.get(key, 0) + 1
+    return [
+        {"shape": shape, "minWidthIn": width, "count": count}
+        for (shape, width), count in sorted(counts.items())
+        if width > 0
+    ]

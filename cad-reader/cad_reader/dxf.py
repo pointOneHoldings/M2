@@ -1,0 +1,482 @@
+"""Opens DXF drawings and measures the closed outlines in them."""
+
+import math
+import re
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import ezdxf
+import numpy as np
+import shapely
+from ezdxf import recover, units
+from ezdxf.document import Drawing
+from ezdxf.entities import DXFEntity
+from shapely import LineString, Polygon, STRtree
+
+from .mesh import extrude
+from .plane import blank_size, classify_hole, polygon_rings, svg
+from .result import Analysis, Bend, Unreadable, Unsupported
+
+NOMINAL_THICKNESS = 0.125
+FLATNESS = 2e-5  # inches a curve may differ from the segments drawn for it
+SAME_POINT = 1e-4  # inches: endpoints this close are the same point
+MAX_GAP = 5e-3  # inches: a smaller break in an outline is closed, a larger one is reported
+MAX_ENTITIES = 50_000
+MAX_NESTING = 16
+
+# What CAD programs call the layers they put bend lines on (Fusion, Inventor, SolidWorks, Onshape).
+BEND_LAYER = re.compile(r"bend|fold", re.I)
+# Construction geometry those programs export next to the outline. It is never cut.
+HELPER_LAYER = re.compile(
+    r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
+    r"|^tangent|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
+    re.I,
+)
+MARK_LAYER = re.compile(r"etch|engrav|scribe", re.I)
+
+TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
+HARMLESS = {
+    "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "LEADER", "MULTILEADER", "MLEADER",
+    "TOLERANCE", "POINT", "HATCH", "MPOLYGON", "VIEWPORT", "XLINE", "RAY", "ACAD_TABLE", "WIPEOUT",
+}  # fmt: skip
+CURVES = {"LINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE", "LWPOLYLINE", "POLYLINE"}
+
+PLAIN_NAMES = {
+    "3DSOLID": "a 3D solid",
+    "BODY": "a 3D body",
+    "REGION": "a region",
+    "IMAGE": "an image",
+    "MESH": "a 3D mesh",
+    "3DFACE": "3D faces",
+    "SOLID": "filled shapes",
+    "TRACE": "filled shapes",
+    "MLINE": "multilines",
+    "INSERT": "a block we can't open",
+}
+
+IMPERIAL = {units.IN: 1.0, units.FT: 12.0, units.YD: 36.0, units.MI: 63360.0, 8: 1e-6, 9: 1e-3}
+METRIC = {units.MM: 1.0, units.CM: 10.0, units.M: 1000.0, units.DM: 100.0, units.KM: 1e6}
+
+
+@dataclass
+class Curve:
+    points: np.ndarray
+    length: float
+    layer: str
+
+    @property
+    def closed(self) -> bool:
+        return bool(np.hypot(*(self.points[0] - self.points[-1])) < SAME_POINT)
+
+
+@dataclass
+class Loop:
+    polygon: Polygon
+    length: float
+
+
+@dataclass
+class BendLine:
+    line: LineString
+    length: float  # inside the part, without cutouts
+    direction: str | None
+
+
+def read(path: Path, units_override: str | None = None) -> Analysis:
+    document = _open(path)
+    result, scale = _units(document, units_override)
+    curves: list[Curve] = []
+    bend_curves: list[Curve] = []
+    try:
+        cut_curves = _collect(document, scale, result)
+        curves = [c for c in cut_curves if not BEND_LAYER.search(c.layer)]
+        bend_curves = [c for c in cut_curves if BEND_LAYER.search(c.layer)]
+        _measure(curves, bend_curves, result)
+    except Unsupported as error:
+        result.make_unsupported(error.warning)
+        points = [c.points for c in (*curves, *bend_curves)]
+        if points:
+            width, height = np.ptp(np.vstack(points), axis=0)
+            result.size = (float(width), float(height), 0.0)
+        result.svg = svg([], [c.points for c in curves], [c.points for c in bend_curves])
+    return result
+
+
+def _open(path: Path) -> Drawing:
+    head = path.read_bytes()[:64]
+    if head.startswith(b"AC10"):
+        raise Unreadable("This is a DWG file. Save it as DXF and upload it again.")
+    try:
+        document, _ = recover.readfile(path)
+    except (OSError, ezdxf.DXFError, ValueError, KeyError, IndexError, TypeError) as error:
+        raise Unreadable(
+            "This file couldn't be opened as a DXF file. Try exporting it again as DXF R2010."
+        ) from error
+    if len(document.modelspace()) == 0:
+        raise Unreadable("This DXF file has nothing drawn in it.", "file_empty")
+    return document
+
+
+def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
+    """The result to fill in, and the factor from drawing units to inches."""
+    if override:
+        scale = 1.0 if override == "in" else 1 / 25.4
+        return Analysis(units=override, units_source="override"), scale
+    code = document.header.get("$INSUNITS", 0)
+    if code in IMPERIAL:
+        return Analysis(units="in", units_source="file"), IMPERIAL[code]
+    if code in METRIC:
+        return Analysis(units="mm", units_source="file"), METRIC[code] / 25.4
+    result = Analysis(units="in", units_source="assumed")
+    result.warn(
+        "units_assumed",
+        "warning",
+        "This file doesn't say which units it uses. We assumed inches, so check the size.",
+    )
+    return result, 1.0
+
+
+def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
+    hidden = {
+        layer.dxf.name.lower() for layer in document.layers if layer.is_off() or layer.is_frozen()
+    }
+    curves: list[Curve] = []
+    skipped: Counter[str] = Counter()
+    heights: list[float] = []
+    for entity, layer in _explode(document.modelspace()):
+        kind = entity.dxftype()
+        if layer.lower() in hidden or entity.dxf.get("invisible", 0) or HELPER_LAYER.search(layer):
+            skipped["hidden or helper lines"] += 1
+        elif kind in TEXT:
+            skipped["text"] += 1
+        elif kind in HARMLESS:
+            skipped["notes and dimensions"] += 1
+        elif kind not in CURVES:
+            raise Unsupported(
+                "ignored_entities",
+                f"This drawing contains {_plain(kind)}, which we can't measure. "
+                "Export the outline as lines and arcs.",
+            )
+        elif MARK_LAYER.search(layer):
+            raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
+        else:
+            for points, length in _flatten(entity, scale):
+                heights += [float(points[:, 2].min()), float(points[:, 2].max())]
+                curves.append(Curve(points[:, :2], length, layer))
+
+    if skipped["text"]:
+        result.warn(
+            "text_not_outlined",
+            "warning",
+            "This drawing has text that won't be cut. Convert it to outlines if it should be.",
+        )
+    if others := [name for name in skipped if name != "text"]:
+        result.warn("ignored_entities", "info", f"We left out {' and '.join(sorted(others))}.")
+    if heights and max(heights) - min(heights) > 1e-3:
+        raise Unsupported(
+            "other", "This drawing isn't flat. Export a flat outline, or upload a STEP file."
+        )
+    curves = [c for c in curves if c.length > 0]
+    if not curves:
+        raise Unsupported("no_cut_geometry", "This drawing has no lines to cut.")
+    return curves
+
+
+def _plain(kind: str) -> str:
+    return PLAIN_NAMES.get(kind, "an object")
+
+
+def _explode(entities: Iterable[DXFEntity]) -> Iterator[tuple[DXFEntity, str]]:
+    """Every entity with its layer, looking inside blocks."""
+    count = 0
+    stack = [(entity, entity.dxf.get("layer", "0"), 0) for entity in reversed(list(entities))]
+    while stack:
+        entity, layer, depth = stack.pop()
+        count += 1
+        if count > MAX_ENTITIES:
+            raise Unsupported("other", "This drawing is too detailed for an instant price.")
+        if entity.dxftype() != "INSERT" or depth >= MAX_NESTING:
+            yield entity, layer
+            continue
+        copies = entity.dxf.get("row_count", 1) * entity.dxf.get("column_count", 1)
+        if copies > MAX_ENTITIES:
+            raise Unsupported("other", "This drawing is too detailed for an instant price.")
+        for insert in entity.multi_insert() if copies > 1 else [entity]:
+            failed: list[str] = []
+            children = list(
+                insert.virtual_entities(
+                    skipped_entity_callback=lambda e, reason, failed=failed: failed.append(reason)
+                )
+            )
+            if failed:
+                yield entity, layer
+            for child in children:
+                own = child.dxf.get("layer", "0")
+                # Layer 0 inside a block means "whatever layer the block is on".
+                stack.append((child, layer if own == "0" else own, depth + 1))
+                if len(stack) > MAX_ENTITIES:
+                    raise Unsupported("other", "This drawing is too detailed for an instant price.")
+
+
+def _flatten(entity: DXFEntity, scale: float) -> Iterator[tuple[np.ndarray, float]]:
+    """3D points in inches along a curve, and the curve's exact length."""
+    kind = entity.dxftype()
+    if kind in ("LWPOLYLINE", "POLYLINE"):
+        if kind == "POLYLINE" and not (entity.is_2d_polyline or entity.is_3d_polyline):
+            raise Unsupported("other", "This drawing contains a 3D surface, not a flat outline.")
+        for piece in entity.virtual_entities():
+            yield from _flatten(piece, scale)
+        return
+    if kind == "LINE":
+        points = np.array([entity.dxf.start, entity.dxf.end], float) * scale
+    elif kind in ("ARC", "CIRCLE"):
+        radius = abs(entity.dxf.radius) * scale
+        start, sweep = 0.0, 2 * math.pi
+        if kind == "ARC":
+            start = math.radians(entity.dxf.start_angle)
+            sweep = math.radians((entity.dxf.end_angle - entity.dxf.start_angle) % 360) or sweep
+        if radius == 0:
+            return
+        step = 2 * math.acos(max(1 - FLATNESS / radius, 0.9))
+        angles = start + np.linspace(0, sweep, max(math.ceil(sweep / step), 8) + 1)
+        center = entity.dxf.center
+        local = np.c_[
+            center.x * scale + radius * np.cos(angles),
+            center.y * scale + radius * np.sin(angles),
+            np.full(len(angles), center.z * scale),
+        ]
+        ocs = entity.ocs()
+        points = np.array([tuple(ocs.to_wcs(p)) for p in local]) if ocs.transform else local
+        yield points, radius * sweep
+        return
+    else:
+        points = np.array([tuple(p) for p in entity.flattening(FLATNESS / scale)]) * scale
+    if len(points) > 1 and np.isfinite(points).all():
+        yield points, float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+
+
+def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) -> None:
+    loops = _loops(_without_duplicates(curves, result), result)
+    part = _nest(loops)
+    result.area = part.area
+    result.cut_length = sum(loop.length for loop in loops)
+    result.cut_starts = len(loops)
+    result.holes = [classify_hole(Polygon(ring)) for ring in part.interiors]
+    result.flat_size, turn = blank_size(part)
+    result.size = (*result.flat_size, 0.0)
+
+    lines = _bend_lines(bend_curves, part)
+    result.kind = "bent" if lines else "flat"
+    result.bends = [Bend(None, None, b.length, b.direction) for b in lines]
+
+    longest = max(result.flat_size)
+    if longest < 0.25 or longest > 240:
+        result.warn(
+            "scale_suspicious",
+            "warning",
+            f"This part measures {longest:.4g} in across. Check that the units are right.",
+        )
+    part, *drawn = (
+        shapely.affinity.rotate(shape, turn, origin=(0, 0), use_radians=True)
+        for shape in (part, *(b.line for b in lines))
+    )
+    result.svg = svg(polygon_rings(part), [], [np.asarray(line.coords) for line in drawn])
+    result.nominal_thickness = NOMINAL_THICKNESS
+    result.glb = extrude(part, NOMINAL_THICKNESS)
+
+
+def _without_duplicates(curves: list[Curve], result: Analysis) -> list[Curve]:
+    """Drop lines drawn twice, which would double the cutting price."""
+    kept: list[Curve] = []
+    buckets: dict[tuple[int, ...], list[Curve]] = {}
+    for curve in curves:
+        middle = curve.points.mean(axis=0) if curve.closed else _halfway(curve.points)
+        cell = np.floor(middle / 0.01).astype(int)
+        near = [
+            other
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            for other in buckets.get((cell[0] + dx, cell[1] + dy), [])
+        ]
+        if any(_same_curve(curve, other) for other in near):
+            continue
+        buckets.setdefault((cell[0], cell[1]), []).append(curve)
+        kept.append(curve)
+    if len(kept) < len(curves):
+        result.warn(
+            "duplicate_geometry",
+            "info",
+            "Some lines were drawn twice on top of each other. We counted them once.",
+        )
+    return kept
+
+
+def _halfway(points: np.ndarray) -> np.ndarray:
+    return np.asarray(LineString(points).interpolate(0.5, normalized=True).coords[0])
+
+
+def _same_curve(a: Curve, b: Curve) -> bool:
+    if abs(a.length - b.length) > 2 * SAME_POINT or a.closed != b.closed:
+        return False
+    distance = shapely.hausdorff_distance(LineString(a.points), LineString(b.points))
+    return bool(distance < 2 * SAME_POINT)
+
+
+def _loops(curves: list[Curve], result: Analysis) -> list[Loop]:
+    """Join curves end to end into closed outlines."""
+    loops = [_loop([c.points], c.length) for c in curves if c.closed and c.length > SAME_POINT]
+    pieces = [c for c in curves if not c.closed]
+    if not pieces:
+        return loops
+    ends = np.array([p for c in pieces for p in (c.points[0], c.points[-1])])
+    joint = _joints(ends, result)
+    at_joint: dict[int, list[int]] = {}
+    for end, name in enumerate(joint):
+        at_joint.setdefault(name, []).append(end)
+    for meeting in at_joint.values():
+        if len(meeting) > 2:
+            raise Unsupported(
+                "self_intersection",
+                "More than two lines meet at one point, so we can't tell what to cut. "
+                f"Look near {_place(ends[meeting[0]])}.",
+            )
+
+    unused = set(range(len(pieces)))
+    while unused:
+        first = min(unused)
+        end, chain, length = 2 * first, [], 0.0
+        while True:
+            piece = end // 2
+            unused.discard(piece)
+            points = pieces[piece].points
+            chain.append(points if end % 2 == 0 else points[::-1])
+            length += pieces[piece].length
+            leaving = end ^ 1
+            end = next(e for e in at_joint[joint[leaving]] if e != leaving)
+            if end // 2 == first:
+                break
+        loops.append(_loop(chain, length))
+    return loops
+
+
+def _joints(ends: np.ndarray, result: Analysis) -> list[int]:
+    """Name the point each curve end sits on. Ends that meet share a name."""
+    tree = STRtree(shapely.points(ends))
+    name = list(range(len(ends)))
+
+    def find(i: int) -> int:
+        while name[i] != i:
+            name[i] = name[name[i]]
+            i = name[i]
+        return i
+
+    for a, b in tree.query(shapely.points(ends), "dwithin", SAME_POINT).T:
+        name[find(int(a))] = find(int(b))
+    counts = Counter(find(i) for i in range(len(ends)))
+    loose = [i for i in range(len(ends)) if counts[find(i)] == 1]
+    if not loose:
+        return [find(i) for i in range(len(ends))]
+
+    # Close tiny breaks, but only where two loose ends have no other partner.
+    points = shapely.points(ends[loose])
+    partners: dict[int, set[int]] = {i: set() for i in loose}
+    for a, b in STRtree(points).query(points, "dwithin", MAX_GAP).T:
+        if a != b:
+            partners[loose[a]].add(loose[b])
+    for i in loose:
+        if len(partners[i]) != 1 or partners[next(iter(partners[i]))] != {i}:
+            raise Unsupported(
+                "open_contour",
+                "The outline has a gap, so we can't tell what to cut. "
+                f"Look near {_place(ends[i])}. Bend lines belong on a layer named BEND.",
+            )
+    for i in loose:
+        name[find(i)] = find(next(iter(partners[i])))
+    result.warn("open_contour", "info", "The outline had tiny gaps, which we closed.")
+    return [find(i) for i in range(len(ends))]
+
+
+def _place(point: np.ndarray) -> str:
+    return f"X {point[0]:.3f} in, Y {point[1]:.3f} in"
+
+
+def _loop(chain: list[np.ndarray], length: float) -> Loop:
+    points = np.vstack(chain)
+    # Where two curves join, their ends differ by rounding. Left in, that hair of a step back can
+    # make a good outline look as if it crosses itself.
+    step = np.hypot(*np.diff(points, axis=0).T)
+    points = points[np.r_[True, step > SAME_POINT / 10]]
+    if np.hypot(*(points[-1] - points[0])) < SAME_POINT:
+        points = points[:-1]
+    polygon = Polygon(points) if len(points) > 2 else None
+    if polygon is None or polygon.area < SAME_POINT**2:
+        raise Unsupported(
+            "self_intersection", f"A line doubles back on itself near {_place(points[0])}."
+        )
+    if not polygon.is_valid:
+        raise Unsupported(
+            "self_intersection", f"An outline crosses itself. Look near {_place(points[0])}."
+        )
+    return Loop(polygon, length)
+
+
+def _nest(loops: list[Loop]) -> Polygon:
+    """One outline with holes, or Unsupported."""
+    polygons = [loop.polygon for loop in loops]
+    rings = [p.exterior for p in polygons]
+    touching = STRtree(rings).query(rings, "intersects")
+    for a, b in touching.T:
+        if a < b:
+            raise Unsupported(
+                "self_intersection",
+                f"Two outlines touch or cross. Look near {_place(polygons[b].exterior.coords[0])}.",
+            )
+    outer = max(polygons, key=lambda p: p.area)
+    holes = [p for p in polygons if p is not outer]
+    inside = STRtree(holes).query(outer, "contains") if holes else []
+    nested = STRtree(holes).query(holes, "contains_properly").T if holes else []
+    if len(inside) < len(holes) or len(nested):
+        raise Unsupported(
+            "multiple_parts",
+            "This drawing has more than one part, or a border around the part. "
+            "Upload one file for each part, with only its cut lines.",
+        )
+    return Polygon(outer.exterior, [p.exterior for p in holes])
+
+
+def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
+    """Straight bend lines, with the dashes and pieces of one bend joined."""
+    groups: list[tuple[np.ndarray, np.ndarray, list[np.ndarray], str | None]] = []
+    for curve in curves:
+        points = curve.points
+        span = points[-1] - points[0]
+        size = float(np.hypot(*span))
+        if size < SAME_POINT or curve.length - size > 1e-3:
+            raise Unsupported("unsupported_bend", "This drawing has a curved bend line.")
+        heading = span / size
+        name = curve.layer.lower()
+        direction = (
+            "down" if "down" in name else "up" if "up" in name or name == "iv_bend" else None
+        )
+        for start, along, members, kind in groups:
+            normal = np.array([-along[1], along[0]])
+            if kind == direction and np.abs((points - start) @ normal).max() < 2e-3:
+                members.append(points)
+                break
+        else:
+            groups.append((points[0], heading, [points], direction))
+
+    lines = []
+    for start, along, members, direction in groups:
+        reach = (np.vstack(members) - start) @ along
+        line = LineString([start + reach.min() * along, start + reach.max() * along])
+        inside = part.buffer(1e-3).intersection(line).length
+        if inside < 0.05 * line.length or inside < 0.01:
+            raise Unsupported(
+                "low_confidence",
+                "This drawing has a bend line outside the part.",
+            )
+        lines.append(BendLine(line, inside, direction))
+    return lines

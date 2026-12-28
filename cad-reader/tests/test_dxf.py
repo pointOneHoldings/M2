@@ -1,0 +1,169 @@
+from math import pi
+
+import pytest
+from ezdxf import units
+
+from cad_reader import dxf
+from cad_reader.result import Unreadable
+
+from .conftest import blocking, codes
+
+
+def lines(space, points, **attributes):
+    for start, end in zip(points, [*points[1:], points[0]], strict=True):
+        space.add_line(start, end, dxfattribs=attributes)
+
+
+def plate(space):
+    lines(space, [(0, 0), (12, 0), (12, 8), (0, 8)])
+    for x in (1, 11):
+        for y in (1, 7):
+            space.add_circle((x, y), 0.25)
+    space.add_line((4, 3.75), (6.5, 3.75))
+    space.add_line((6.5, 4.25), (4, 4.25))
+    space.add_arc((4, 4), 0.25, 90, 270)
+    space.add_arc((6.5, 4), 0.25, 270, 90)
+
+
+def close(value, tolerance=1e-3):
+    return pytest.approx(value, abs=tolerance)
+
+
+def test_plate_matches_the_contract_example(read_dxf, example):
+    part, expected = read_dxf(plate), example("response.flat-dxf.json")["analysis"]
+    assert part.pop("areaSqIn") == close(expected.pop("areaSqIn"))
+    assert part == expected
+
+
+def test_units(read_dxf):
+    assert read_dxf(plate, units.MM)["sizeIn"] == close([12 / 25.4, 8 / 25.4, 0])
+    assert read_dxf(plate, units.CM)["sizeIn"] == close([120 / 25.4, 80 / 25.4, 0])
+    assert read_dxf(plate, units.FT)["sizeIn"] == close([144, 96, 0])
+    assert read_dxf(plate, units.MM, "in")["sizeIn"] == close([12, 8, 0])
+    unknown = read_dxf(plate, 0)
+    assert unknown["sizeIn"] == close([12, 8, 0])
+    assert unknown["units"] == {"used": "in", "source": "assumed"}
+    assert codes(unknown) == ["units_assumed"]
+
+
+def test_bend_lines(read_dxf):
+    def draw(space):
+        plate(space)
+        # One bend drawn as two dashes, crossing the slot's row but not the slot.
+        space.add_line((0, 2), (5, 2), dxfattribs={"layer": "BEND"})
+        space.add_line((6, 2), (12, 2), dxfattribs={"layer": "BEND"})
+        space.add_line((9, 0), (9, 8), dxfattribs={"layer": "IV_BEND_DOWN"})
+        space.add_line((0, 1.8), (12, 1.8), dxfattribs={"layer": "BEND_EXTENT"})
+
+    part = read_dxf(draw)
+    assert part["kind"] == "bent"
+    assert part["thicknessIn"] is None
+    assert part["cutLengthIn"] == close(52.854)
+    assert part["bends"] == [
+        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 12, "direction": None},
+        {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 8, "direction": "down"},
+    ]
+
+
+def test_lines_drawn_twice_count_once(read_dxf):
+    part = read_dxf(lambda space: (plate(space), plate(space)))
+    assert part["cutLengthIn"] == close(52.854)
+    assert part["cutStarts"] == 6
+    assert codes(part) == ["duplicate_geometry"]
+
+
+def test_scaled_turned_and_mirrored_block(read_dxf):
+    def draw(space):
+        place = {"xscale": -2, "yscale": 2, "rotation": 30}
+        space.add_blockref("PLATE", (3, 4), dxfattribs=place)
+
+    part = read_dxf(draw, setup=lambda document: plate(document.blocks.new("PLATE")))
+    assert part["sizeIn"] == close([24, 16, 0])
+    assert part["cutLengthIn"] == close(2 * 52.854)
+    assert part["cutStarts"] == 6
+
+
+def test_mirrored_polyline_with_arcs(read_dxf):
+    points = [(0, 0, 0, 0, 1), (4, 0, 0, 0, 0), (4, 2, 0, 0, 1), (0, 2)]
+    part = read_dxf(
+        lambda space: space.add_lwpolyline(points, close=True, dxfattribs={"extrusion": (0, 0, -1)})
+    )
+    assert part["sizeIn"] == close([6, 4, 0])
+    assert part["cutLengthIn"] == close(4 * pi + 4)
+
+
+def test_curves(read_dxf):
+    def draw(space):
+        space.add_ellipse((0, 0), (3, 0), 0.5)
+        space.add_spline([(1, 0), (0, 0.5), (-1, 0), (0, -0.5), (1, 0)])
+
+    part = read_dxf(draw)
+    assert part["cutStarts"] == 2
+    assert part["sizeIn"] == close([6, 3, 0])
+
+
+def test_tilted_part_is_measured_square(read_dxf):
+    points = [(0, 0), (3, 4), (-1, 7), (-4, 3)]
+    assert read_dxf(lambda s: lines(s, points))["flatSizeIn"] == close([5, 5])
+
+
+def test_tiny_gap_is_closed(read_dxf):
+    part = read_dxf(lambda s: s.add_lwpolyline([(0, 0), (5, 0), (5, 5), (0, 5), (0, 0.003)]))
+    assert part["kind"] == "flat"
+    assert part["cutStarts"] == 1
+
+
+@pytest.mark.parametrize(
+    ("draw", "code"),
+    [
+        (
+            lambda s: s.add_lwpolyline([(0, 0), (5, 0), (5, 5), (0, 5), (0, 0.03)]),
+            "open_contour",
+        ),
+        (lambda s: (plate(s), s.add_line((8, 5), (9, 6))), "open_contour"),
+        (lambda s: (s.add_circle((0, 0), 1), s.add_circle((5, 0), 1)), "multiple_parts"),
+        (
+            lambda s: (plate(s), lines(s, [(-1, -1), (13, -1), (13, 9), (-1, 9)])),
+            "multiple_parts",
+        ),
+        (lambda s: lines(s, [(0, 0), (5, 5), (5, 0), (0, 5)]), "self_intersection"),
+        (lambda s: (plate(s), s.add_circle((12, 4), 0.5)), "self_intersection"),
+        (lambda s: (plate(s), s.add_3dface([(0, 0), (1, 0), (1, 1)])), "ignored_entities"),
+        (
+            lambda s: (plate(s), s.add_circle((6, 6), 0.3, dxfattribs={"layer": "ETCH"})),
+            "other",
+        ),
+        (lambda s: lines(s, [(0, 0, 0), (5, 0, 0), (5, 5, 2), (0, 5, 2)]), "other"),
+        (lambda s: s.add_text("Quote please"), "no_cut_geometry"),
+        (
+            lambda s: (
+                plate(s),
+                s.add_line((20, 0), (20, 8), dxfattribs={"layer": "BEND"}),
+            ),
+            "low_confidence",
+        ),
+    ],
+)
+def test_goes_to_custom_quote(read_dxf, draw, code):
+    part = read_dxf(draw)
+    assert part["kind"] == "unsupported"
+    assert blocking(part) == [code]
+
+
+def test_text_and_dimensions_are_reported(read_dxf):
+    def draw(space):
+        plate(space)
+        space.add_text("1/4 A36")
+        space.add_linear_dim((0, -1), (0, 0), (12, 0)).render()
+
+    part = read_dxf(draw)
+    assert part["cutLengthIn"] == close(52.854)
+    assert set(codes(part)) == {"text_not_outlined", "ignored_entities"}
+
+
+@pytest.mark.parametrize("content", [b"hello", b"AC1032\0\0\0", b"0\nSECTION\n2\nENTITIES\n"])
+def test_unreadable(tmp_path, content):
+    path = tmp_path / "part.dxf"
+    path.write_bytes(content)
+    with pytest.raises(Unreadable):
+        dxf.read(path)
