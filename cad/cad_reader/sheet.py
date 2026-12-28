@@ -16,7 +16,7 @@ import shapely
 from shapely import Polygon
 
 from .mesh import extrude
-from .plane import beside_bends, blank_size, classify_holes, polygon_rings, svg, svg_line
+from .plane import blank_size, classify_holes, place_bends
 from .result import Analysis, Bend, Unsupported
 from .solid import Edge, Face, Solid, loops, smooth, unit
 
@@ -28,7 +28,7 @@ MAX_BEND_THICKNESS = 1.0
 # MachineTop applies its own bend deduction when it makes the production flat pattern.
 K_FACTOR = 0.5
 SQUARE_TO_SKIN = math.sin(math.radians(2))
-SEEDS = 8
+SEEDS = 8  # largest flat faces to start from. Smaller ones are cut edges.
 
 Map2D = Callable[[np.ndarray], np.ndarray]
 
@@ -49,7 +49,7 @@ class Sheet:
     thickness: float
     area: float
     pattern: Polygon
-    bend_lines: list[np.ndarray]
+    bend_lines: list[list[np.ndarray]]  # the pieces of each bend
     bends: list[Bend]
     cut_length: float
     cut_starts: int
@@ -58,7 +58,11 @@ class Sheet:
 
 
 def recognize(solid: Solid) -> Sheet:
-    """The one believable way to read this solid as sheet metal, or Unsupported."""
+    """The one believable way to read this solid as sheet metal, or Unsupported.
+
+    The thinnest reading wins, because sheet is thin. If a thinner one nearly fits, or two fit
+    about equally well, nothing does.
+    """
     planes = sorted((f for f in solid.faces if f.kind == "plane"), key=lambda f: -f.area)
     readings: list[Sheet] = []
     problem: Unsupported | None = None
@@ -86,7 +90,9 @@ def recognize(solid: Solid) -> Sheet:
         return bent
     if bent is None:
         # Seen from its narrow side, a bent strip is a valid flat shape. Don't price it as thick
-        # plate just because its bends can't be measured.
+        # plate just because its bends can't be measured. A strip has no holes from that side.
+        if flat.pattern.interiors:
+            return flat
         for thickness, error in nearly:
             if thickness < flat.thickness:
                 raise error
@@ -94,6 +100,7 @@ def recognize(solid: Solid) -> Sheet:
             raise Unsupported("unsupported_bend", SHARP_BEND)
         return flat
     # A narrow bent strip is also a valid flat shape seen from its side, cut from thicker plate.
+    # Up to three times as wide as it is thick, it could be either.
     ratio = flat.thickness / bent.thickness
     if ratio < 1:
         return flat
@@ -118,11 +125,8 @@ def measure(solid: Solid, sheet: Sheet, result: Analysis) -> None:
     pattern = shapely.affinity.rotate(sheet.pattern, turn, origin=(0, 0), use_radians=True)
     spin = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
     result.holes = classify_holes([Polygon(r) for r in pattern.interiors])
-    lines = [line @ spin.T for line in sheet.bend_lines]
-    result.svg, result.svg_view = svg(polygon_rings(pattern), [], lines)
-    room = beside_bends(pattern, lines)
-    for bend, line, (flange, distance) in zip(result.bends, lines, room, strict=True):
-        bend.line, bend.flange, bend.cutout_distance = svg_line(line), flange, distance
+    folds = [[piece @ spin.T for piece in pieces] for pieces in sheet.bend_lines]
+    place_bends(result, pattern, folds)
     if not sheet.bends:
         result.size = (*result.flat_size, sheet.thickness)
         result.build_glb = lambda: extrude(pattern, sheet.thickness)
@@ -219,6 +223,7 @@ def _sharp_bend(planes: list[Face], thinner_than: float) -> bool:
             if other.normal @ face.normal < -0.99999
         ]
         thickness = min((gap for gap in gaps if gap > 1e-3), default=None)
+        # A wall is at least five times as long as it is thick. Otherwise this is a block.
         if thickness and thickness < min(0.2 * math.sqrt(face.area), 0.999 * thinner_than):
             walls.append((face.normal, thickness))
     return any(
@@ -407,7 +412,7 @@ def _cross(known: Map2D, face: Face, edge: Edge, neighbor: Face, thickness: floa
 
 def _bends(
     skin: dict[int, Face], thickness: float, fold_lines: dict[int, np.ndarray]
-) -> tuple[list[Bend], list[np.ndarray]]:
+) -> tuple[list[Bend], list[list[np.ndarray]]]:
     """One entry per bend. Pieces of a bend split by a cutout share an axis and count once."""
     groups: list[tuple[Face, float, list[np.ndarray]]] = []
     for face in skin.values():
@@ -442,7 +447,5 @@ def _bends(
                 direction="up" if face.convex else "down",
             )
         )
-        ends = np.vstack(lines)
-        reach = (ends - ends[0]) @ (ends[1] - ends[0])
-        bend_lines.append(ends[[reach.argmin(), reach.argmax()]])
+        bend_lines.append(lines)
     return bends, bend_lines

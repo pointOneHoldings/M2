@@ -15,10 +15,10 @@ from ezdxf import recover, units
 from ezdxf.audit import AuditError
 from ezdxf.document import Drawing
 from ezdxf.entities import DXFEntity
-from shapely import LineString, Polygon, STRtree
+from shapely import LineString, MultiLineString, Polygon, STRtree
 
 from .mesh import extrude
-from .plane import beside_bends, blank_size, classify_holes, polygon_rings, svg, svg_line
+from .plane import blank_size, classify_holes, place_bends, svg
 from .result import Analysis, Bend, Point, Units, Unreadable, Unsupported
 
 NOMINAL_THICKNESS = 0.125
@@ -49,13 +49,14 @@ HELPER_LAYER = re.compile(
     r"|^tangent([_ -]?lines?)?$|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
     re.I,
 )
-MARK_LAYER = _layer_words("etch", "engrav", "scribe")
+MARK_LAYER = _layer_words("etch", "engrav", "scribe", "mark")
 
 TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 HARMLESS = {
     "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "LEADER", "MULTILEADER", "MLEADER",
-    "TOLERANCE", "POINT", "HATCH", "MPOLYGON", "VIEWPORT", "XLINE", "RAY", "ACAD_TABLE", "WIPEOUT",
+    "TOLERANCE", "POINT", "VIEWPORT", "XLINE", "RAY", "ACAD_TABLE", "WIPEOUT",
 }  # fmt: skip
+FILLED = {"HATCH", "MPOLYGON", "SOLID", "TRACE"}
 CURVES = {"LINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE", "LWPOLYLINE", "POLYLINE"}
 
 PLAIN_NAMES = {
@@ -65,8 +66,6 @@ PLAIN_NAMES = {
     "IMAGE": "an image",
     "MESH": "a 3D mesh",
     "3DFACE": "3D faces",
-    "SOLID": "filled shapes",
-    "TRACE": "filled shapes",
     "MLINE": "multilines",
     "INSERT": "a block we can't open",
 }
@@ -80,6 +79,11 @@ UNITS: dict[int, tuple[Units, float]] = {
     units.CM: ("cm", 10 / 25.4),
     units.DM: ("cm", 100 / 25.4),
     units.M: ("m", 1000 / 25.4),
+    units.KM: ("m", 1e6 / 25.4),
+    units.MI: ("ft", 63360.0),
+    8: ("in", 1e-6),  # microinches
+    9: ("in", 1e-3),  # mils
+    13: ("mm", 1e-3 / 25.4),  # microns
 }
 # Repairs ezdxf makes that can remove or change something the customer drew.
 DAMAGED = {
@@ -119,7 +123,7 @@ class Loop:
 
 @dataclass
 class BendLine:
-    line: LineString
+    pieces: MultiLineString
     length: float  # inside the part, without cutouts
     direction: str | None
 
@@ -137,10 +141,10 @@ def read(path: Path, units_override: str | None = None) -> Analysis:
                 "Part of this DXF file is damaged, so something may be missing. "
                 "Export it again, or we'll check it by hand.",
             )
-        cut_curves = _collect(document, scale, result)
+        cut_curves, annotated = _collect(document, scale, result)
         curves = [c for c in cut_curves if not BEND_LAYER.search(c.layer)]
         bend_curves = [c for c in cut_curves if BEND_LAYER.search(c.layer)]
-        _measure(curves, bend_curves, result)
+        _measure(curves, bend_curves, annotated, result)
     except Unsupported as error:
         problem = error.warning
     except Exception:
@@ -198,15 +202,17 @@ def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
         name, scale = UNITS[code]
         return Analysis(units=name, units_source="file"), scale
     result = Analysis(units="in", units_source="assumed")
+    reason = "This file uses units we don't know." if code else "This file doesn't say its units."
     result.warn(
         "units_assumed",
         "warning",
-        "This file doesn't say which units it uses. We assumed inches, so check the size.",
+        f"{reason} We assumed inches, so check the size.",
     )
     return result, 1.0
 
 
-def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
+def _collect(document: Drawing, scale: float, result: Analysis) -> tuple[list[Curve], bool]:
+    """Every line to cut or bend, and whether the drawing also has notes or text."""
     layers = {layer.dxf.name.lower(): layer for layer in document.layers}
 
     def hidden(entity: DXFEntity, layer: str) -> bool:
@@ -220,13 +226,22 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
         return hidden(entity, layer) or bool(HELPER_LAYER.search(layer))
 
     curves: list[Curve] = []
-    notes = text = unseen = 0
+    notes = text = unseen = shapes = 0
     heights: list[float] = []
     for entity, layer in _explode(document.modelspace(), closed):
         kind = entity.dxftype()
+        helper = bool(HELPER_LAYER.search(layer))
         if hidden(entity, layer):
+            if BEND_LAYER.search(layer) and not helper:
+                raise Unsupported(
+                    "unsupported_bend",
+                    "This drawing has bend lines on a hidden layer. "
+                    "Show the layer if the part is bent, or delete it if the part is flat.",
+                )
             unseen += 1
-        elif HELPER_LAYER.search(layer):
+        elif kind in FILLED or (helper and _is_shape(entity)):
+            shapes += 1
+        elif helper:
             notes += 1
         elif MARK_LAYER.search(layer):
             raise Unsupported("other", "This drawing has engraving, which needs a custom quote.")
@@ -259,6 +274,13 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
             f"We left out {things} in this drawing. If they should be cut, show their layers "
             "and export the file again.",
         )
+    if shapes:
+        result.warn(
+            "ignored_entities",
+            "warning",
+            "We left out filled areas or closed shapes on construction layers. If any of them is "
+            "a cutout, draw its outline on the same layer as the part.",
+        )
     if notes:
         result.warn(
             "ignored_entities", "info", "We left out notes, dimensions and construction lines."
@@ -270,7 +292,16 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
     curves = [c for c in curves if c.length > 0]
     if not curves:
         raise Unsupported("no_cut_geometry", "This drawing has no lines to cut.")
-    return curves
+    return curves, bool(notes or text)
+
+
+def _is_shape(entity: DXFEntity) -> bool:
+    """Whether one entity is a closed outline by itself, so it could be a cutout."""
+    if entity.dxftype() in ("CIRCLE", "ELLIPSE"):
+        return True
+    return entity.dxftype() in CURVES and bool(
+        getattr(entity, "is_closed", False) or getattr(entity, "closed", False)
+    )
 
 
 def _plain(kind: str) -> str:
@@ -357,7 +388,9 @@ def _flatten(entity: DXFEntity, scale: float) -> Iterator[tuple[np.ndarray, floa
         yield points, float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
 
 
-def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) -> None:
+def _measure(
+    curves: list[Curve], bend_curves: list[Curve], annotated: bool, result: Analysis
+) -> None:
     loops = _loops(_without_duplicates(curves, result), result)
     if not loops:
         raise Unsupported(
@@ -365,7 +398,7 @@ def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) ->
             "This drawing has bend lines but no outline. Put the outline on its own layer.",
         )
     part = _nest(loops)
-    _check_border(part, result)
+    _check_border(part, annotated, result)
     result.area = part.area
     result.cut_length = sum(loop.length for loop in loops)
     result.cut_starts = len(loops)
@@ -378,15 +411,11 @@ def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) ->
     result.bends = [Bend(None, None, b.length, b.direction) for b in lines]
 
     result.check_scale()
-    part, *drawn = (
+    part, *folds = (
         shapely.affinity.rotate(shape, turn, origin=(0, 0), use_radians=True)
-        for shape in (part, *(b.line for b in lines))
+        for shape in (part, *(b.pieces for b in lines))
     )
-    folds = [np.asarray(line.coords) for line in drawn]
-    result.svg, result.svg_view = svg(polygon_rings(part), [], folds)
-    room = beside_bends(part, folds)
-    for bend, fold, (flange, distance) in zip(result.bends, folds, room, strict=True):
-        bend.line, bend.flange, bend.cutout_distance = svg_line(fold), flange, distance
+    place_bends(result, part, [[np.asarray(p.coords) for p in fold.geoms] for fold in folds])
     result.nominal_thickness = NOMINAL_THICKNESS
     result.build_glb = lambda: extrude(part, NOMINAL_THICKNESS)
 
@@ -422,10 +451,12 @@ def _halfway(points: np.ndarray) -> np.ndarray:
 
 
 def _same_curve(a: Curve, b: Curve) -> bool:
-    if abs(a.length - b.length) > 2 * SAME_POINT or a.closed != b.closed:
+    # Next to each other, two very short lines are also "close". That doesn't make them copies.
+    tolerance = min(2 * SAME_POINT, 0.1 * a.length)
+    if abs(a.length - b.length) > tolerance or a.closed != b.closed:
         return False
     distance = shapely.hausdorff_distance(LineString(a.points), LineString(b.points))
-    return bool(distance < 2 * SAME_POINT)
+    return bool(distance < tolerance)
 
 
 def _loops(curves: list[Curve], result: Analysis) -> list[Loop]:
@@ -548,7 +579,7 @@ def _nest(loops: list[Loop]) -> Polygon:
     return Polygon(outer.exterior, [p.exterior for p in holes])
 
 
-def _check_border(part: Polygon, result: Analysis) -> None:
+def _check_border(part: Polygon, annotated: bool, result: Analysis) -> None:
     """A rectangle around a single shape may be a plate with a window, or a sheet border."""
     around = Polygon(part.exterior)
     if len(part.interiors) != 1 or around.area < 0.999 * around.minimum_rotated_rectangle.area:
@@ -557,7 +588,7 @@ def _check_border(part: Polygon, result: Analysis) -> None:
     window_area = Polygon(part.interiors[0]).area
     if window.shape != "other" and window_area < 0.1 * around.area:
         return  # An ordinary plate with a hole.
-    if any(w.code in ("text_not_outlined", "ignored_entities") for w in result.warnings):
+    if annotated:
         raise Unsupported(
             "multiple_parts",
             "This drawing looks like a part inside a border with notes. "
@@ -599,13 +630,25 @@ def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:
 
     lines = []
     for start, along, members, direction in groups:
-        reach = (np.vstack(members) - start) @ along
-        line = LineString([start + reach.min() * along, start + reach.max() * along])
-        inside = part.buffer(1e-3).intersection(line).length
-        if inside < 0.05 * line.length or inside < 0.01:
-            raise Unsupported(
-                "low_confidence",
-                "This drawing has a bend line outside the part.",
-            )
-        lines.append(BendLine(line, inside, direction))
+        spans = sorted(sorted(((m - start) @ along)[[0, -1]].tolist()) for m in members)
+        pieces = MultiLineString(
+            [[start + low * along, start + high * along] for low, high in _join_dashes(spans)]
+        )
+        inside = part.buffer(1e-3).intersection(pieces).length
+        if inside < 0.05 * pieces.length or inside < 0.01:
+            raise Unsupported("low_confidence", "This drawing has a bend line outside the part.")
+        lines.append(BendLine(pieces, inside, direction))
     return lines
+
+
+def _join_dashes(spans: list[list[float]]) -> list[list[float]]:
+    """Join the dashes of one bend, but not two tabs that happen to bend on the same line."""
+    joined, last = [spans[0]], spans[0][1] - spans[0][0]
+    for low, high in spans[1:]:
+        # A gap in a dashed line is shorter than its dashes. Dash-dot lines have short ones too.
+        if low - joined[-1][1] <= max(last, high - low):
+            joined[-1][1] = max(joined[-1][1], high)
+        else:
+            joined.append([low, high])
+        last = high - low
+    return joined

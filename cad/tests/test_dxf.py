@@ -224,6 +224,7 @@ def test_hidden_block_is_left_out(read_dxf):
         ("Manifold", "flat"),
         ("ETCH", "unsupported"),
         ("LaserEtch", "unsupported"),
+        ("LASER_MARK", "unsupported"),
         ("BEND", "unsupported"),
         ("SheetBend", "unsupported"),
     ],
@@ -274,6 +275,9 @@ disc = Point(0, 0).buffer(1, 64)
         ),
         (Polygon([(0, 0), (2, 0), (1, 1.732)]), 1.1547),  # sharp corners don't count
         (affinity.scale(disc, 2, 1), 2),
+        # Slits barely longer than the opening they leave.
+        (affinity.scale(disc, 0.5, 0.5) | shapely.box(0, -0.01, 1.1, 0.01), 0.02),
+        (shapely.box(0, 0, 3, 2) | shapely.box(3, 1, 4, 1.03), 0.03),
     ],
 )
 def test_narrowest_width(cutout, narrowest):
@@ -372,15 +376,94 @@ def test_suspicious_size(read_dxf):
 def test_room_beside_bends():
     part = Polygon([(0, 0), (10, 0), (10, 4), (6, 4), (5, 3), (0, 3)], [box_ring(7, 1.5, 8, 2.5)])
     first, second = np.array([[0, 1], [10, 1]]), np.array([[0, 2], [10, 2]])
-    room = beside_bends(part, [first, second])
+    room = beside_bends(part, [[first], [second]])
     # Down to the edge 1, up to the other bend 1. The window starts 0.5 above.
     assert room[0] == close((1, 0.5))
     # The window crosses the second bend. Its shortest flange is over the low part.
     assert room[1] == close((1, 0))
-    assert beside_bends(Polygon(part.exterior), [second])[0] == (close(1), None)
+    assert beside_bends(Polygon(part.exterior), [[second]])[0] == (close(1), None)
 
 
 def test_short_spot_in_a_flange():
     """A notch in the middle of a flange counts, however narrow."""
     part = shapely.box(0, 0, 10, 5) - shapely.box(4, 2.3, 4.1, 5)
-    assert beside_bends(part, [np.array([[0, 2], [10, 2]])])[0][0] == close(0.3)
+    assert beside_bends(part, [[np.array([[0, 2], [10, 2]])]])[0][0] == close(0.3)
+
+
+def test_same_size_cutouts_are_measured_separately():
+    """These two L shapes have the same area and perimeter, but not the same arms."""
+    wide = shapely.box(0, 0, 3, 3) - shapely.box(1, 1, 3, 3)
+    thin = shapely.box(0, 0, 3, 3) - shapely.box(0.5, 1.4, 3, 3)
+    assert [h.width for h in classify_holes([wide, thin])] == close([1, 0.5])
+
+
+@pytest.mark.parametrize("diameter", [1 / 16, 3 / 16])
+def test_exact_hole_sizes(read_dxf, diameter):
+    """The store compares these with its smallest hole, so a hair too small matters."""
+
+    def draw(space):
+        lines(space, SQUARE)
+        for x in (1, 2.3, 3.7):
+            space.add_circle((x, 2), diameter / 2)
+
+    assert read_dxf(draw)["holes"] == [
+        {"shape": "round", "minWidthIn": close(diameter, 5e-5), "count": 3}
+    ]
+
+
+def test_circle_drawn_as_tiny_lines(read_dxf):
+    """Neighbors this short lie almost on top of each other, but none is a copy."""
+    angles = np.linspace(0, 2 * pi, 720, endpoint=False)
+    circle = [(2 + 0.1 * np.cos(a), 2 + 0.1 * np.sin(a)) for a in angles]
+    part = read_dxf(lambda s: (lines(s, SQUARE), lines(s, circle)))
+    assert part["cutLengthIn"] == close(20 + 0.2 * pi)
+    assert part["cutStarts"] == 2
+
+
+def test_two_tabs_on_one_bend_line(read_dxf):
+    """The tongue between them stays flat, so its length and its hole don't count."""
+
+    def draw(space):
+        tabs = [(10, 6), (8, 6), (8, 4), (7, 4), (7, 8), (3, 8), (3, 4), (2, 4), (2, 6), (0, 6)]
+        lines(space, [(0, 0), (10, 0), *tabs])
+        space.add_circle((5, 4), 0.5)
+        for x in (0, 8):
+            space.add_line((x, 3.5), (x + 2, 3.5), dxfattribs={"layer": "BEND"})
+
+    (bend,) = read_dxf(draw)["bends"]
+    assert bend["lengthIn"] == close(4)
+    assert bend["flangeIn"] == close(2.5)
+    assert bend["cutoutDistanceIn"] == close(np.hypot(3, 0.5) - 0.5)
+
+
+def test_hidden_bend_lines(read_dxf):
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_line((0, 2), (5, 2), dxfattribs={"layer": "BEND"})
+
+    part = read_dxf(draw, setup=lambda d: d.layers.add("BEND").off())
+    assert blocking(part) == ["unsupported_bend"]
+
+
+@pytest.mark.parametrize("layer", ["0", "Centerline"])
+def test_possible_cutouts_left_out_are_mentioned(read_dxf, layer):
+    def draw(space):
+        lines(space, SQUARE)
+        if layer == "0":
+            space.add_hatch().paths.add_polyline_path([(1, 1), (2, 1), (2, 2)])
+        else:
+            space.add_circle((2, 2), 0.5, dxfattribs={"layer": layer})
+
+    part = read_dxf(draw)
+    assert part["cutStarts"] == 1
+    assert [(w["code"], w["severity"]) for w in part["warnings"]] == [
+        ("ignored_entities", "warning")
+    ]
+
+
+@pytest.mark.parametrize(("code", "per_inch"), [(9, 1000), (13, 25400)])
+def test_tiny_units(read_dxf, code, per_inch):
+    size = 5 * per_inch
+    part = read_dxf(lambda s: lines(s, [(0, 0), (size, 0), (size, size), (0, size)]), code)
+    assert part["sizeIn"] == close([5, 5, 0])
+    assert part["units"]["source"] == "file"

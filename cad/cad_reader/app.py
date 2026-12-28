@@ -25,7 +25,7 @@ from .models import CONTRACT_VERSION, AnalyzeRequest, UploadTarget
 MAX_BYTES = 50 * 1024 * 1024
 DEADLINE = 50.0  # seconds: the store gives up at 60
 UPLOAD_RESERVE = 8.0  # seconds kept back for sending previews
-PREVIEW_TIME = 10.0  # seconds a finished measurement waits for its 3D preview
+PREVIEW_TIME = 5.0  # seconds a finished measurement waits for its 3D preview
 FAIR_TIME = 20.0  # seconds after which a file, not the queue, is what takes too long
 # Each worker can use 4 GB, and a container doesn't always say how much of its host it may use.
 WORKERS = max(int(os.environ.get("CAD_READER_WORKERS") or 2), 1)

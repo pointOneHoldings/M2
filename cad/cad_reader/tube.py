@@ -257,6 +257,7 @@ def _read(solid: Solid, profile: Profile) -> TubeReading:
             "low_confidence", "This tube's volume doesn't match its walls, so we need to check it."
         )
 
+    _check_ends(profile, ends, [loop for loop in inside if _goes_around(profile, loop)])
     holes = [loop for loop in outside if loop not in ends]
     for loop in holes:
         _check_square(profile, loop)
@@ -307,6 +308,24 @@ def _turns(profile: Profile, points: np.ndarray) -> np.ndarray:
 def _goes_around(profile: Profile, loop: list[Edge]) -> bool:
     turns = _turns(profile, _in_order(loop))
     return abs(turns[-1] - turns[0]) > math.pi
+
+
+def _check_ends(profile: Profile, outside: list[list[Edge]], inside: list[list[Edge]]) -> None:
+    """A straight or angled cut leaves both edges of the wall on one plane. A bevel doesn't."""
+
+    def middle(loop: list[Edge]) -> float:
+        return float(profile.along(_points(loop)).mean())
+
+    for outer, inner in zip(sorted(outside, key=middle), sorted(inside, key=middle), strict=True):
+        rim, lip = _points(outer), _points(inner)
+        center = rim.mean(axis=0)
+        normal = np.linalg.svd(rim - center, full_matrices=False)[2][2]
+        if np.abs((rim - center) @ normal).max() > NEAR:
+            continue  # Shaped to fit against another tube, so there is no plane to compare.
+        if np.abs((lip - center) @ normal).max() > 2 * NEAR:
+            raise Unsupported(
+                "beveled_edge", "This tube has a beveled end, which needs a custom quote."
+            )
 
 
 def _check_square(profile: Profile, loop: list[Edge]) -> None:

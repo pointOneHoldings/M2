@@ -186,13 +186,12 @@ def _round(value: float | None) -> float | None:
 
 
 def _group_holes(holes: list[Hole]) -> list[dict[str, Any]]:
-    counts: dict[tuple[str, float], int] = {}
-    for hole in holes:
-        # Float noise would otherwise put identical holes in separate groups.
-        key = (hole.shape, round(float(hole.width), 3))
-        counts[key] = counts.get(key, 0) + 1
-    return [
-        {"shape": shape, "minWidthIn": width, "count": count}
-        for (shape, width), count in sorted(counts.items())
-        if width > 0
-    ]
+    groups: list[dict[str, Any]] = []
+    for hole in sorted(holes, key=lambda h: (h.shape, h.width)):
+        last = groups[-1] if groups else None
+        # Rounding would otherwise put identical holes in separate groups.
+        if last and last["shape"] == hole.shape and hole.width - last["minWidthIn"] < 5e-4:
+            last["count"] += 1
+        else:
+            groups.append({"shape": hole.shape, "minWidthIn": _round(hole.width), "count": 1})
+    return groups

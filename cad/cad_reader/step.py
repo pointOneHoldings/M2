@@ -33,6 +33,7 @@ UNITS: dict[str, tuple[Units, float]] = {
     "inches": ("in", 25.4),
     "foot": ("ft", 304.8),
     "feet": ("ft", 304.8),
+    "yard": ("ft", 914.4),
     "mm": ("mm", 1.0),
     "cm": ("cm", 10.0),
     "m": ("m", 1000.0),
@@ -210,13 +211,15 @@ def _units(reader: STEPControl_Reader, override: str | None) -> tuple[Analysis, 
 
     if override:
         result = Analysis(units=override, units_source="override")
-        if len(known) > 1:
-            # Each shape is already converted from its own units, so there is no one correction.
+        if names and file_unit is None:
+            # OpenCascade already converted from units we can't name, or from several at once, so
+            # there is no one correction.
             result.make_unsupported(
                 Warning(
                     "low_confidence",
                     "blocking",
-                    "This file mixes several units, so we need to check its size with you.",
+                    "This file mixes units or uses unusual ones, "
+                    "so we need to check its size with you.",
                 )
             )
             return result, 1 / 25.4

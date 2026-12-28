@@ -44,12 +44,13 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 ## Defaults to know about
 
 - **Flat size of bent parts** puts the neutral line in the middle of the sheet (K-factor 0.5). It is for pricing and sheet limits. MachineTop's own bend deduction applies to the production flat pattern.
-- **Bends on the same line** count as one bend, even when a cutout splits them.
+- **Bends on the same line** count as one bend, even when a cutout splits them. Its length and distances only cover the places that really bend.
 - **Bend lines in a DXF** must be on a layer with `bend` or `fold` in its name. Fusion, Inventor and SolidWorks exports usually do this.
 - **A rectangle around one shape** in a DXF is read as a plate with a cutout, with a warning, unless the shape is just a small hole or slot. If the drawing also has notes or dimensions, it is treated as a border and goes to a custom quote.
-- **Hidden layers** in a DXF are left out, with a warning that says how many objects were on them.
+- **Hidden layers** in a DXF are left out, with a warning that says how many objects were on them. A hidden bend layer goes to a custom quote.
+- **Filled areas, and closed shapes on construction layers,** in a DXF are left out with a warning.
 - **Gaps in a DXF outline** up to 0.005 in are closed. Larger ones go to a custom quote.
-- **Engraving layers** (`etch`, `engrave`, `scribe`) go to a custom quote, so marks are never cut by mistake.
+- **Engraving layers** (`etch`, `engrave`, `scribe`, `mark`) go to a custom quote, so marks are never cut by mistake.
 - **Rings:** a ring no longer than its wall is thick, or up to 1 in long and shorter than half its diameter, is flat plate. Anything longer is tube.
 - **Tube cut length** follows the outside surface and includes both end cuts.
 

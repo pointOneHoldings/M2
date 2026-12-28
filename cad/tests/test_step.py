@@ -189,6 +189,15 @@ def crossing_tabs():
     )
 
 
+def beveled_tube():
+    """Square tube with one end ground to 45 degrees all round, as for welding."""
+    shape = rect_tube(2, 2, 24, 0.25)
+    waste = turn(box(9, 4, 9, (-9, -1, -4.5)), (0, 1, 0), -45, (0.25, 0, 0))
+    for _ in range(4):
+        shape = turn(cut(shape, waste), (1, 0, 0), 90, (0, 2, 0))
+    return shape
+
+
 UNSUPPORTED = {
     "block": (lambda: box(4, 3, 2.25), "not_sheet_or_tube"),
     "cube": (lambda: box(4, 4, 4), "not_sheet_or_tube"),
@@ -209,6 +218,7 @@ UNSUPPORTED = {
         lambda: cut(box(20, 2, 2), box(22, 1.7, 1.6, (-1, 0.1, 0.2))),
         "unsupported_tube_profile",
     ),
+    "beveled tube end": (beveled_tube, "beveled_edge"),
     "blind tube hole": (
         lambda: cut(rect_tube(4, 2, 30, 0.125, 0.25), cylinder(0.25, 0.06, (5, 2, 1.94))),
         "non_through_feature",
@@ -329,6 +339,8 @@ def test_narrow_bent_strip_is_not_thick_plate(read_step, shape):
 def test_flat_frame_with_narrow_arms(read_step):
     part = read_step(cut(box(6, 5, 0.25), box(5, 4, 1, (1, 1, -0.5))))
     assert (part["kind"], part["thicknessIn"]) == ("flat", 0.25)
+    part = read_step(cut(box(12, 12, 0.5), box(11.2, 11.2, 1, (0.4, 0.4, -0.2))))
+    assert (part["kind"], part["thicknessIn"]) == ("flat", 0.5)
 
 
 def test_suspicious_size(read_step):
@@ -350,3 +362,17 @@ def test_mixed_units(read_step, monkeypatch):
     assert part["sizeIn"] == near([10, 5, 0.5])
     assert codes(part) == ["units_assumed"]
     assert blocking(read_step(box(10, 5, 0.5), "INCH", "in")) == ["low_confidence"]
+
+
+@pytest.mark.parametrize(("name", "size"), [("YARD", 10 * 25.4 / 914.4), ("FURLONG", None)])
+def test_override_of_unusual_units(read_step, monkeypatch, name, size):
+    monkeypatch.setattr(
+        step.STEPControl_Reader,
+        "FileUnits",
+        lambda _, lengths, *others: lengths.Append(TCollection_AsciiString(name)),
+    )
+    part = read_step(box(10, 5, 0.5), "INCH", "in")
+    if size:
+        assert part["sizeIn"][0] == near(size)
+    else:
+        assert blocking(part) == ["low_confidence"]

@@ -5,10 +5,13 @@ import math
 import numpy as np
 import shapely
 from shapely import Polygon
+from shapely.geometry.base import BaseGeometry
 
-from .result import Hole, Line
+from .result import Analysis, Hole, Line
 
 View = tuple[float, float, float, float]
+POINTED = math.sin(math.radians(20))  # a sharper turn than a curve drawn as segments makes
+FACING = math.cos(math.radians(10))  # two walls this close to parallel form a passage
 
 
 def blank_size(polygon: Polygon) -> tuple[tuple[float, float], float]:
@@ -28,11 +31,12 @@ def blank_size(polygon: Polygon) -> tuple[tuple[float, float], float]:
 
 def classify_holes(rings: list[Polygon]) -> list[Hole]:
     """Shape and narrowest width of each cutout, from its outline."""
-    known: dict[tuple[float, float], Hole] = {}
+    known: dict[bytes, Hole] = {}
     holes = []
     for ring in rings:
         # A perforated sheet repeats a few cutouts thousands of times.
-        key = (round(ring.area, 7), round(ring.length, 6))
+        points = shapely.get_coordinates(ring)
+        key = np.round(points - points.min(axis=0), 5).tobytes()
         if key not in known:
             known[key] = _classify_hole(ring)
         holes.append(known[key])
@@ -48,78 +52,120 @@ def _classify_hole(ring: Polygon) -> Hole:
         if abs(ring.area - obround) < 0.005 * obround:
             # The rectangle around a circle drawn as segments can be a hair off square.
             if length - width < 0.01 * width:
-                return Hole("round", math.sqrt(4 * ring.area / math.pi))
+                # The outline's points are on the true circle, though its area is a hair small.
+                points = shapely.get_coordinates(ring)
+                center = shapely.get_coordinates(ring.centroid)[0]
+                return Hole("round", 2 * float(np.median(np.hypot(*(points - center).T))))
             return Hole("slot", width)
     return Hole("other", _narrowest(ring, width))
 
 
 def _narrowest(ring: Polygon, width: float) -> float:
-    """Width of the tightest passage in a cutout, such as the slit of a keyhole."""
-    ring = ring.simplify(width * 1e-3)
+    """Width of the tightest passage in a cutout, such as the slit of a keyhole.
+
+    Look straight across the cutout from the middle of every side, and from every corner that
+    points into it. A corner that points outward isn't a passage, so meeting a wall at a slant
+    doesn't count.
+    """
     circle = shapely.maximum_inscribed_circle(ring, tolerance=max(width * 1e-4, 1e-6))
-    widest = 2 * circle.length
+    widest = 2 * float(circle.length)
+    tolerance = width * 1e-4
+    outline = shapely.orient_polygons(ring).exterior.simplify(tolerance)
+    while len(outline.coords) > 1500:
+        tolerance *= 2
+        outline = outline.simplify(tolerance)
+    start = np.asarray(outline.coords)[:-1]
+    side = np.roll(start, -1, axis=0) - start
+    side_length = np.hypot(*side.T)
+    heading = side / side_length[:, None]
+    inward = np.c_[-heading[:, 1], heading[:, 0]]
 
-    def fits(tool: float) -> bool:
-        """Whether a round tool of this width reaches everywhere but the corners."""
-        radius = tool / 2
-        reach = ring.buffer(-radius)
-        if reach.geom_type != "Polygon" or reach.is_empty:
-            return False
-        missed = shapely.get_coordinates(ring.difference(reach.buffer(radius * 1.001)))
-        if len(missed) == 0:
-            return True
-        # The tool's center stays 1.4 radii from a square corner and 3.3 from a 35 degree one.
-        # Farther than that isn't a corner, it is a passage the tool can't enter.
-        return bool(shapely.distance(shapely.points(missed), reach).max() < 3.5 * radius)
+    before = np.roll(heading, 1, axis=0)
+    turn = before[:, 0] * heading[:, 1] - before[:, 1] * heading[:, 0]
+    pointed = turn < -POINTED
+    looks = np.vstack([inward, (inward + np.roll(inward, 1, axis=0))[pointed]])
+    looks /= np.hypot(*looks.T)[:, None]
+    eyes = np.vstack([start + side / 2, start[pointed]])
 
-    if fits(0.98 * widest):
-        return widest
-    low, high = 0.0, widest
-    for _ in range(12):
-        middle = (low + high) / 2
-        low, high = (middle, high) if fits(middle) else (low, middle)
-    return high
+    narrowest = widest
+    for i, (eye, look) in enumerate(zip(eyes, looks, strict=True)):
+        # Where the line of sight meets each side: how far along the look, and along the side.
+        across = look[0] * side[:, 1] - look[1] * side[:, 0]
+        offset = start - eye
+        with np.errstate(divide="ignore", invalid="ignore"):
+            distance = (offset[:, 0] * side[:, 1] - offset[:, 1] * side[:, 0]) / across
+            along = (offset[:, 0] * look[1] - offset[:, 1] * look[0]) / across
+        met = (distance > width * 1e-6) & (along >= 0) & (along <= 1)
+        if not met.any():
+            continue
+        nearest = np.where(met, distance, np.inf).argmin()
+        from_corner = i >= len(start)
+        if from_corner or look @ inward[nearest] < -FACING:
+            narrowest = min(narrowest, float(distance[nearest]))
+    return narrowest
 
 
-def beside_bends(part: Polygon, lines: list[np.ndarray]) -> list[tuple[float | None, float | None]]:
+def place_bends(result: Analysis, part: Polygon, folds: list[list[np.ndarray]]) -> None:
+    """Draw the 2D view and add what depends on where each bend is on it."""
+    pieces = [piece for fold in folds for piece in fold]
+    result.svg, result.svg_view = svg(polygon_rings(part), [], pieces)
+    room = beside_bends(part, folds)
+    for bend, fold, (flange, distance) in zip(result.bends, folds, room, strict=True):
+        ends = np.vstack(fold)
+        reach = (ends - ends[0]) @ (ends[1] - ends[0])
+        bend.line = svg_line(ends[[reach.argmin(), reach.argmax()]])
+        bend.flange, bend.cutout_distance = flange, distance
+
+
+def beside_bends(
+    part: Polygon, bends: list[list[np.ndarray]]
+) -> list[tuple[float | None, float | None]]:
     """The shortest flange and the nearest cutout for each bend, from its centre line.
 
-    A flange runs square from the bend to the part's outer edge or to the next bend.
+    Each bend is one or more straight pieces on the same line, since a cutout or a tab can split
+    it. A flange runs square from the bend to the part's outer edge or to the next bend.
     """
     outline = Polygon(part.exterior.simplify(1e-4))
     shapely.prepare(outline)
     reach = 2 * outline.length
     corners = np.asarray(outline.exterior.coords)
     cutouts = [Polygon(ring) for ring in part.interiors]
-    bends = [shapely.LineString(line[[0, -1]]) for line in lines]
+    drawn = [shapely.MultiLineString([piece[[0, -1]] for piece in bend]) for bend in bends]
     result = []
-    for i, line in enumerate(lines):
-        start, end = np.asarray(line[0]), np.asarray(line[-1])
-        size = float(np.hypot(*(end - start)))
-        along = (end - start) / size
-        square = np.array([-along[1], along[0]])
-        inset = min(0.01, 0.01 * size)
-        # Between two corners the edge is straight, so the shortest flange is next to a corner.
-        ends = np.vstack([corners, *(np.asarray(b.coords) for b in bends)])
-        stops = (ends - start) @ along
-        stops = np.concatenate([[inset, size / 2, size - inset], stops - 1e-5, stops + 1e-5])
-        stops = np.unique(stops[(stops >= inset) & (stops <= size - inset)])
-        feet = start + stops[:, None] * along
-        feet = feet[shapely.contains_xy(outline, feet)]
-        walls = shapely.union_all([outline.exterior, *(b for j, b in enumerate(bends) if j != i)])
-        shortest = None
-        for side in (square, -square):
-            if len(feet) == 0:
-                break
-            rays = shapely.linestrings(np.stack([feet + 1e-7 * side, feet + reach * side], 1))
-            hits = shapely.intersection(rays, walls)
-            gaps = shapely.distance(shapely.points(feet), hits)
-            gap = float(np.nanmin(gaps)) if np.isfinite(gaps).any() else None
-            if gap is not None and (shortest is None or gap < shortest):
-                shortest = gap
-        nearest = min((float(bends[i].distance(c)) for c in cutouts), default=None)
-        result.append((shortest if shortest and shortest > 1e-4 else None, nearest))
+    for i, bend in enumerate(bends):
+        walls = shapely.union_all([outline.exterior, *(d for j, d in enumerate(drawn) if j != i)])
+        ends = np.vstack([corners, *(shapely.get_coordinates(d) for d in drawn)])
+        flanges = [_shortest_flange(piece, outline, walls, ends, reach) for piece in bend]
+        # One piece that can't be measured leaves the whole bend unmeasured.
+        flange = None if None in flanges else min(flanges)
+        result.append((flange, min((float(drawn[i].distance(c)) for c in cutouts), default=None)))
     return result
+
+
+def _shortest_flange(
+    line: np.ndarray, outline: Polygon, walls: BaseGeometry, ends: np.ndarray, reach: float
+) -> float | None:
+    start, end = np.asarray(line[0]), np.asarray(line[-1])
+    size = float(np.hypot(*(end - start)))
+    along = (end - start) / size
+    square = np.array([-along[1], along[0]])
+    inset = min(0.01, 0.01 * size)
+    # Between two corners the edge is straight, so the shortest flange is next to a corner.
+    stops = (ends - start) @ along
+    stops = np.concatenate([[inset, size / 2, size - inset], stops - 1e-5, stops + 1e-5])
+    stops = np.unique(stops[(stops >= inset) & (stops <= size - inset)])
+    feet = start + stops[:, None] * along
+    feet = feet[shapely.contains_xy(outline, feet)]
+    if len(feet) == 0:
+        return None
+    looks = np.vstack([square, -square])
+    rays = [np.stack([feet + 1e-7 * look, feet + reach * look], 1) for look in looks]
+    gaps = shapely.distance(
+        shapely.points(np.tile(feet, (2, 1))),
+        shapely.intersection(shapely.linestrings(np.vstack(rays)), walls),
+    )
+    shortest = float(np.nanmin(gaps)) if np.isfinite(gaps).any() else 0.0
+    return shortest if shortest > 1e-4 else None
 
 
 def ring_path(coords: np.ndarray, tolerance: float) -> str:
