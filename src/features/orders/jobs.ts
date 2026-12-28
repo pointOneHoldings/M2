@@ -6,7 +6,7 @@
  * agreed yet, so this file is the only one to change when it is.
  */
 import "server-only";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import {
   db,
   files,
@@ -31,12 +31,23 @@ export async function queueJob(tx: Queryable, order: PlacedOrder): Promise<boole
   // One that's still trying goes out instead of a second one, unless the address changed.
   const waiting = and(eq(orderEmails.kind, "job"), eq(orderEmails.to, to));
   if ((await retryEmails(tx, order.id, waiting)) > 0) return true;
-  for (const old of await dropUnsent(tx, order.id, "job"))
-    if (old.triedAt)
-      await tx.insert(orderEvents).values({
-        orderId: order.id,
-        message: `The job may have reached ${old.to} before the shop's address changed. Tell them not to make it.`,
-      });
+  const elsewhere = await tx
+    .selectDistinct({ to: orderEmails.to })
+    .from(orderEmails)
+    .where(
+      and(
+        eq(orderEmails.orderId, order.id),
+        eq(orderEmails.kind, "job"),
+        ne(orderEmails.to, to),
+        isNotNull(orderEmails.triedAt),
+      ),
+    );
+  for (const old of elsewhere)
+    await tx.insert(orderEvents).values({
+      orderId: order.id,
+      message: `${old.to} may have this job from before the shop's address changed. Tell them not to make it.`,
+    });
+  await dropUnsent(tx, order.id, "job");
   const items = await itemsOf(order.id, tx);
   const pieces = items.reduce((total, item) => total + item.quantity, 0);
   await queueEmail(tx, order.id, "job", {

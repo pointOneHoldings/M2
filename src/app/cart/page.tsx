@@ -53,7 +53,7 @@ export default async function CartPage() {
     })),
   );
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <section>
         <div className="flex items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">Cart</h1>

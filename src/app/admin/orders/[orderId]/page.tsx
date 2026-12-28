@@ -25,7 +25,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           All orders
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Order {order.number}</h1>
-        <p className="mt-1 text-muted">
+        <p className="mt-1 wrap-anywhere text-muted">
           {STATUS_LABELS[order.status]}
           {order.estimatedShipDate &&
             order.status !== "refunded" &&
@@ -36,7 +36,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
           </a>
         </p>
       </header>
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
           {emails.length > 0 && (
             <Card>
@@ -100,7 +100,8 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
             </ol>
           </Card>
         </div>
-        <div className="space-y-6">
+        {/* On a phone, what to do next comes before the long lists. */}
+        <div className="order-first space-y-6 lg:order-none">
           <Card className="has-[>div:empty]:hidden">
             <AdminControls
               orderId={order.id}

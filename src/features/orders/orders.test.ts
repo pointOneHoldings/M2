@@ -25,6 +25,7 @@ import {
   approveOrder,
   completePayment,
   markDelivered,
+  markRefunded,
   removeShipment,
   sendJobAgain,
   shipOrder,
@@ -413,6 +414,26 @@ test("a job that may have reached an old address is noted", async () => {
   expect(events[0]).toMatchObject({ visibleToCustomer: false });
   expect(events[0].message).toContain("shop@example.com");
   expect(emails.filter(({ kind }) => kind === "job")).toHaveLength(1);
+});
+
+test("a refund drops what admins were asked to do, but not news of a parcel on its way", async () => {
+  mail.mockRejectedValue(new Error("mail is down"));
+  vi.mocked(env).mockReturnValue({ ...env(), SHOP_EMAIL: undefined });
+  const { order } = await newOrder();
+  await pay(order);
+  await startProduction(order.id, ownerId);
+  await shipOrder(order.id, { carrier: "UPS", trackingNumber: "1ZX" }, ownerId);
+  await deliverEmails();
+  mail.mockReset().mockResolvedValue();
+  await db().transaction((tx) => markRefunded(tx, order.id));
+  await aMinuteLater();
+  await deliverEmails();
+  expect(toAdmin()).toHaveLength(0);
+  expect(
+    toCustomer()
+      .map((email) => email.subject)
+      .sort(),
+  ).toEqual([`Order ${order.number} has shipped`, `Order ${order.number} was refunded`]);
 });
 
 test("a wrong tracking number isn't emailed once it's taken back", async () => {

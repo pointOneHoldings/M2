@@ -280,7 +280,10 @@ export async function markRefunded(tx: Queryable, orderId: string, actorId?: str
     { actorId },
   );
   // The customer shouldn't read "going into production" after this.
-  await dropUnsent(tx, orderId, "placed", "approved", "shipped", "refunded");
+  await dropUnsent(tx, orderId, "placed", "approved", "refunded");
+  if (!arrived) await dropUnsent(tx, orderId, "shipped");
+  // Asks to check it or pass it on. Unless a refund failed, which someone still has to read.
+  if (!order.failedRefundId) await dropUnsent(tx, orderId, "admins");
   await emailCustomer(tx, refunded, "refunded");
 }
 
