@@ -22,8 +22,9 @@ export type ShippingOption = {
   rateId: string;
   name: string;
   carrier: string;
-  minDays: number;
-  maxDays: number;
+  /** Null when a person agreed the shipping, so we don't know. */
+  minDays: number | null;
+  maxDays: number | null;
   boxes: number;
   priceCents: number;
 };
@@ -60,6 +61,17 @@ function priceParcels(parts: ShippedPart[], rate: ShippingRate): ShippingOption 
   const priceCents = boxes.length * rate.baseCents + pounds * rate.perLbCents;
   return { rateId, name, carrier, minDays, maxDays, boxes: boxes.length, priceCents };
 }
+
+/** The only choice when every part's shipping was agreed in a custom quote. */
+export const agreedShipping = (priceCents: number): ShippingOption => ({
+  rateId: "agreed",
+  name: "as quoted",
+  carrier: "Shipping",
+  minDays: null,
+  maxDays: null,
+  boxes: 1,
+  priceCents,
+});
 
 /** Empty when the parts need freight. */
 export const shippingOptions = (parts: ShippedPart[], rates: ShippingRate[]) =>

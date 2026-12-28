@@ -1,4 +1,4 @@
-import type { orderStatus } from "@/db/schema";
+import type { orderStatus, ShippingChoice } from "@/db/schema";
 
 export type OrderStatus = (typeof orderStatus.enumValues)[number];
 
@@ -12,6 +12,10 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: "Cancelled",
   refunded: "Refunded",
 };
+
+/** Such as `UPS Ground`. */
+export const shippingName = ({ carrier, name }: Pick<ShippingChoice, "carrier" | "name">) =>
+  `${carrier} ${name}`;
 
 /** The customer's progress bar. */
 export const STAGES = ["paid", "in_production", "shipped", "delivered"] as const;

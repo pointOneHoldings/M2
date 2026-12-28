@@ -4,12 +4,12 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { db, orderItems, orders } from "@/db";
+import { db, orderItems, orders, quotes } from "@/db";
 import { addPart } from "@/features/cart";
 import { getCurrentUser } from "@/server/session";
 import { closeUnpaidOrders, recordPayment, startPayment } from "./payments";
 import { checkoutSchema, placeOrder, type CheckoutInput } from "./place-order";
-import { stripe } from "./stripe";
+import { stripe, stripeErrorCode } from "./stripe";
 
 export type CheckoutResult = { ok: true; url: string } | { ok: false; message: string };
 
@@ -32,10 +32,16 @@ export async function checkOut(input: CheckoutInput): Promise<CheckoutResult> {
     }
     return { ok: true, url: await startPayment(placed.order) };
   } catch (error) {
+    if (stripeErrorCode(error) === "customer_tax_location_invalid")
+      return {
+        ok: false,
+        message: "We couldn't find that address. Please check the state and ZIP code.",
+      };
     console.error("Checkout failed", error);
     return {
       ok: false,
-      message: "We couldn't open the payment page. You haven't been charged. Please try again.",
+      message:
+        "We couldn't open the payment page. If you already paid, your order is under Orders in your account. Otherwise, please try again.",
     };
   }
 }
@@ -71,16 +77,17 @@ export async function reorder(orderId: string): Promise<ReorderResult> {
   const user = await getCurrentUser();
   const items = user
     ? await db()
-        .select({ item: orderItems })
+        .select({ item: orderItems, source: quotes.source })
         .from(orderItems)
         .innerJoin(orders, eq(orders.id, orderItems.orderId))
+        .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
         .where(and(eq(orders.id, id), eq(orders.ownerId, user.id)))
         .orderBy(orderItems.id)
     : [];
   const result: ReorderResult = { added: 0, skipped: [] };
-  for (const { item } of items) {
+  for (const { item, source } of items) {
     const { partId, partName, configuration, quantity } = item;
-    if (configuration.process === "custom") {
+    if (source === "custom" || configuration.process === "custom") {
       result.skipped.push({ partName, reason: "We priced it by hand, so ask us for a new quote." });
       continue;
     }

@@ -119,6 +119,7 @@ export function AdminControls({
             <Button
               className="w-full"
               variant="secondary"
+              autoFocus
               disabled={pending}
               onClick={() => setRefunding(false)}
             >

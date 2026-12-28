@@ -24,14 +24,20 @@ const addSchema = z.object({
   configuration: partConfigurationSchema,
   quantity: quantitySchema,
   replaceItemId: z.uuid().optional().catch(undefined),
+  measuredAt: z.string().optional(),
 });
 
-/** `replaceItemId` changes that cart line. If the line is gone, the part is simply added. */
+/**
+ * `replaceItemId` changes that cart line. If the line is gone, the part is simply added.
+ * `measuredAt` is the `analyzedAt` of the part the customer saw, so an old tab can't order
+ * a size it never showed.
+ */
 export async function addToCart(input: {
   partId: string;
   configuration: PartConfiguration;
   quantity: number;
   replaceItemId?: string;
+  measuredAt?: string;
 }): Promise<AddResult> {
   const wanted = addSchema.parse(input);
   const result = await addPart({ ...wanted, ownerId: await getOrCreateOwnerId() });
@@ -53,7 +59,7 @@ export async function addQuoteToCart(
 export async function setCartQuantity(itemId: string, quantity: number): Promise<RepriceResult> {
   const id = z.uuid().parse(itemId);
   const wanted = quantitySchema.safeParse(quantity);
-  if (!wanted.success) return { ok: false, message: "Enter a whole number, at least 1." };
+  if (!wanted.success) return { ok: false, message: "Enter a whole number from 1 to 100,000." };
   const user = await getCurrentUser();
   if (!user) return { ok: false, message: "Your cart has expired. Please add the part again." };
   const result = await repriceItem(user.id, id, wanted.data);

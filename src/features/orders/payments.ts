@@ -2,14 +2,29 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import type Stripe from "stripe";
-import { db, orders, stripeEvents } from "@/db";
+import { z } from "zod";
+import { db, orders } from "@/db";
 import { env } from "@/server/env";
-import { emailCustomer } from "./emails";
+import { askForHelp, confirmOrder, emailCustomer } from "./emails";
 import { cancelJob, sendJob } from "./jobs";
-import { approveOrder, cancelUnpaid, completePayment, lockOrder, markRefunded } from "./lifecycle";
+import {
+  addPartialRefund,
+  approveOrder,
+  cancelUnpaid,
+  completePayment,
+  lockOrder,
+  markRefunded,
+} from "./lifecycle";
 import { itemsOf, type PlacedOrder } from "./place-order";
 import type { OrderStatus } from "./status";
-import { createCheckoutSession, orderIdOf, paymentIn, stripe, type Payment } from "./stripe";
+import {
+  createCheckoutSession,
+  orderIdOf,
+  paymentIn,
+  stripe,
+  stripeErrorCode,
+  type Payment,
+} from "./stripe";
 
 /** Where to send the customer to pay. */
 export async function startPayment(order: PlacedOrder): Promise<string> {
@@ -28,14 +43,16 @@ export async function startPayment(order: PlacedOrder): Promise<string> {
   return session.url;
 }
 
-async function afterPayment(orderId: string) {
-  await emailCustomer(orderId, "placed");
-  await sendJob(orderId); // Does nothing for an order that's held for review.
-}
-
+/**
+ * Records a payment, then tells the customer and the shop. Every step checks whether it was
+ * already done, so when something fails halfway, Stripe's next try picks up from there.
+ */
 export async function recordPayment(payment: Payment) {
-  if (await db().transaction((tx) => completePayment(tx, payment)))
-    await afterPayment(payment.orderId);
+  const { orderId } = payment;
+  await db().transaction((tx) => completePayment(tx, payment));
+  const firstTime = await confirmOrder(orderId);
+  const job = await sendJob(orderId); // Does nothing for an order that's held for review.
+  if (firstTime && job !== "sent") await askForHelp(orderId);
 }
 
 /**
@@ -45,10 +62,32 @@ export async function recordPayment(payment: Payment) {
 export async function checkPayment(order: Pick<PlacedOrder, "stripeCheckoutSessionId">) {
   const api = stripe();
   if (!api || !order.stripeCheckoutSessionId) return null;
-  const session = await api.checkout.sessions.retrieve(order.stripeCheckoutSessionId);
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await api.checkout.sessions.retrieve(order.stripeCheckoutSessionId);
+  } catch (error) {
+    // Made with other keys, such as test ones, so nobody can pay it here.
+    if (stripeErrorCode(error) === "resource_missing") return null;
+    throw error;
+  }
   const payment = paymentIn(session);
   if (payment) await recordPayment(payment);
   return session;
+}
+
+/** Closes an order's payment page. True when it turns out to be paid. */
+async function closePaymentPage(order: PlacedOrder): Promise<boolean> {
+  const session = await checkPayment(order);
+  if (session?.status !== "open") return session?.payment_status === "paid";
+  try {
+    await stripe()!.checkout.sessions.expire(session.id);
+    return false;
+  } catch (error) {
+    // The customer may have paid, or the page run out, since we looked.
+    const now = await checkPayment(order);
+    if (now?.status === "open") throw error;
+    return now?.payment_status === "paid";
+  }
 }
 
 /**
@@ -61,50 +100,47 @@ export async function closeUnpaidOrders(ownerId: string): Promise<string | null>
     .from(orders)
     .where(and(eq(orders.ownerId, ownerId), eq(orders.status, "pending_payment")));
   for (const order of unpaid) {
-    const session = await checkPayment(order);
-    if (session?.payment_status === "paid") return order.id;
-    if (session?.status === "open") await stripe()!.checkout.sessions.expire(session.id);
+    if (await closePaymentPage(order)) return order.id;
     await db().transaction((tx) => cancelUnpaid(tx, order.id));
   }
   return null;
 }
 
-/** Call with an event whose signature was checked. */
+/**
+ * Call with an event whose signature was checked. Stripe sends some events twice, so each case
+ * changes nothing the second time. When this throws, Stripe sends the event again later.
+ */
 export async function handleStripeEvent(event: Stripe.Event) {
-  const after = await db().transaction(async (tx): Promise<(() => Promise<void>) | null> => {
-    const [first] = await tx
-      .insert(stripeEvents)
-      .values({ id: event.id, type: event.type })
-      .onConflictDoNothing()
-      .returning();
-    if (!first) return null;
-    switch (event.type) {
-      case "checkout.session.completed": {
-        const payment = paymentIn(event.data.object);
-        if (!payment || !(await completePayment(tx, payment))) return null;
-        return () => afterPayment(payment.orderId);
-      }
-      case "checkout.session.expired": {
-        const orderId = orderIdOf(event.data.object);
-        if (orderId) await cancelUnpaid(tx, orderId);
-        return null;
-      }
-      case "charge.refunded": {
-        const { payment_intent: intent, refunded } = event.data.object;
-        // Partial refunds, such as for one bad part, leave the order as it is.
-        if (!refunded || typeof intent !== "string") return null;
-        const [order] = await tx
-          .select({ id: orders.id })
-          .from(orders)
-          .where(eq(orders.stripePaymentIntentId, intent));
-        const before = order && (await markRefunded(tx, order.id));
-        return before ? () => afterRefund(order.id, before) : null;
-      }
-      default:
-        return null;
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const payment = paymentIn(event.data.object);
+      if (payment) await recordPayment(payment);
+      return;
     }
-  });
-  await after?.();
+    case "checkout.session.expired": {
+      const orderId = orderIdOf(event.data.object);
+      if (orderId) await db().transaction((tx) => cancelUnpaid(tx, orderId));
+      return;
+    }
+    case "charge.refunded":
+      return recordRefund(event.data.object);
+  }
+}
+
+async function recordRefund(charge: Stripe.Charge) {
+  const orderId = z.uuid().safeParse(charge.metadata.order_id).data;
+  if (!orderId) return; // The Stripe account may be used for other things.
+  if (charge.refunded) {
+    const before = await db().transaction((tx) => markRefunded(tx, orderId));
+    if (before) return afterRefund(orderId, before);
+  }
+  const [order] = await db()
+    .select({ paidAt: orders.paidAt })
+    .from(orders)
+    .where(eq(orders.id, orderId));
+  if (order && !order.paidAt) throw new Error(`Order ${orderId} was refunded before it was paid`);
+  if (order && !charge.refunded)
+    await db().transaction((tx) => addPartialRefund(tx, orderId, charge.amount_refunded));
 }
 
 async function afterRefund(orderId: string, before: OrderStatus) {
@@ -121,10 +157,12 @@ export async function refundOrder(orderId: string, actorId: string): Promise<boo
   const api = stripe();
   if (api) {
     if (!order.stripePaymentIntentId) throw new Error(`Order ${orderId} has no Stripe payment`);
-    await api.refunds.create(
-      { payment_intent: order.stripePaymentIntentId },
-      { idempotencyKey: `refund-${orderId}` },
-    );
+    try {
+      // Returns whatever hasn't been refunded yet, so asking twice can't return too much.
+      await api.refunds.create({ payment_intent: order.stripePaymentIntentId });
+    } catch (error) {
+      if (stripeErrorCode(error) !== "charge_already_refunded") throw error;
+    }
   }
   const before = await db().transaction((tx) => markRefunded(tx, orderId, actorId));
   if (before) await afterRefund(orderId, before);

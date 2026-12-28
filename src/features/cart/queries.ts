@@ -4,10 +4,11 @@ import { cache } from "react";
 import { z } from "zod";
 import type { QuotedConfiguration } from "@/contracts/configuration";
 import type { SavedQuote } from "@/contracts/pricing";
-import { cartItems, carts, db, files, parts, quotes, shippingRates, type Queryable } from "@/db";
+import { cartItems, carts, db, files, parts, quotes, shippingRates } from "@/db";
 import { describeConfiguration, getActiveRateCard } from "@/features/pricing";
 import { getCurrentUser } from "@/server/session";
-import { shippingOptions, type ShippingOption } from "./shipping";
+import { MAX_CART_LINES } from "./cart";
+import { agreedShipping, shippingOptions, type ShippingOption } from "./shipping";
 
 const quoteColumns = {
   id: quotes.id,
@@ -17,6 +18,7 @@ const quoteColumns = {
   unitPriceCents: quotes.unitPriceCents,
   totalCents: quotes.totalCents,
   productionDays: quotes.productionDays,
+  shippingCents: quotes.shippingCents,
   unitWeightLb: quotes.unitWeightLb,
   unitSizeIn: quotes.unitSizeIn,
   expiresAt: quotes.expiresAt,
@@ -50,15 +52,14 @@ export const countCartItems = cache(async (ownerId: string) => {
 
 export type CartLine = Awaited<ReturnType<typeof loadLines>>[number];
 
-async function loadLines(ownerId: string, tx: Queryable) {
-  const rows = await tx
+async function loadLines(ownerId: string) {
+  const rows = await db()
     .select({
       itemId: cartItems.id,
       quote: quoteColumns,
       analysis: quotes.analysis,
       source: quotes.source,
-      quotedAt: quotes.createdAt,
-      part: parts,
+      partName: parts.name,
       svgKey: files.storageKey,
     })
     .from(cartItems)
@@ -70,18 +71,11 @@ async function loadLines(ownerId: string, tx: Queryable) {
     .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
   const now = new Date();
   return Promise.all(
-    rows.map(async ({ part, quotedAt, ...row }) => {
-      // Correcting a file's units measures it again, so the price is for the wrong size.
-      const measured = part.status === "ready" && part.analyzedAt;
-      const problem: "expired" | "part_changed" | null =
-        !measured || measured > quotedAt
-          ? "part_changed"
-          : row.quote.expiresAt < now
-            ? "expired"
-            : null;
-      const description = await describe(row.quote.configuration);
-      return { ...row, partName: part.name, description, problem };
-    }),
+    rows.map(async (row) => ({
+      ...row,
+      description: await describe(row.quote.configuration),
+      expired: row.quote.expiresAt < now,
+    })),
   );
 }
 
@@ -99,15 +93,15 @@ export type Cart = {
   /** The longest production time in the cart. */
   productionDays: number;
   /** What stops this cart from being ordered. */
-  blocker: "empty" | "line_problem" | "below_minimum" | "needs_freight" | null;
+  blocker: "empty" | "too_many" | "expired" | "below_minimum" | "no_rates" | "needs_freight" | null;
 };
 
 /** The owner's cart with everything checkout needs, from the saved prices and today's rates. */
-export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Cart> {
-  const lines = await loadLines(ownerId, tx);
-  const card = await getActiveRateCard(tx);
+export async function getCart(ownerId: string): Promise<Cart> {
+  const lines = await loadLines(ownerId);
+  const card = await getActiveRateCard();
   const rates = card
-    ? await tx
+    ? await db()
         .select()
         .from(shippingRates)
         .where(eq(shippingRates.rateCardId, card.id))
@@ -115,10 +109,15 @@ export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Ca
     : [];
   const subtotalCents = lines.reduce((total, line) => total + line.quote.totalCents, 0);
   const minOrderCents = card?.minOrderCents ?? 0;
-  const shipping = shippingOptions(
-    lines.map((line) => line.quote),
-    rates,
-  );
+  const parcels = lines.map(({ quote }) => quote).filter((quote) => quote.shippingCents === null);
+  const agreedCents = lines.reduce((total, { quote }) => total + (quote.shippingCents ?? 0), 0);
+  const shipping =
+    parcels.length === 0
+      ? [agreedShipping(agreedCents)]
+      : shippingOptions(parcels, rates).map((option) => ({
+          ...option,
+          priceCents: option.priceCents + agreedCents,
+        }));
   return {
     lines,
     subtotalCents,
@@ -128,12 +127,16 @@ export async function getCart(ownerId: string, tx: Queryable = db()): Promise<Ca
     blocker:
       lines.length === 0
         ? "empty"
-        : lines.some((line) => line.problem)
-          ? "line_problem"
-          : subtotalCents < minOrderCents
-            ? "below_minimum"
-            : shipping.length === 0
-              ? "needs_freight"
-              : null,
+        : lines.length > MAX_CART_LINES // Signing in can merge two carts.
+          ? "too_many"
+          : lines.some((line) => line.expired)
+            ? "expired"
+            : subtotalCents < minOrderCents
+              ? "below_minimum"
+              : shipping.length > 0
+                ? null
+                : rates.length === 0
+                  ? "no_rates"
+                  : "needs_freight",
   };
 }

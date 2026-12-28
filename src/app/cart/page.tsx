@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { buttonClass, Card } from "@/components/ui";
+import { MAX_CART_LINES } from "@/features/cart/cart";
 import { CartLine } from "@/features/cart/cart-line";
 import { GUEST_COOKIE } from "@/features/cart/guest-choice";
 import { getCart, type Cart } from "@/features/cart";
@@ -42,13 +43,14 @@ export default async function CartPage() {
       partId: line.quote.partId,
       partName: line.partName,
       description: line.description,
-      sizeIn: line.analysis.sizeIn,
+      sizeIn: line.quote.unitSizeIn,
       svgUrl: line.svgKey && (await storage().signDownload({ key: line.svgKey })),
       quantity: line.quote.quantity,
       unitPriceCents: line.quote.unitPriceCents,
       totalCents: line.quote.totalCents,
       isCustom: line.source === "custom",
-      problem: line.problem,
+      agreedShippingCents: line.quote.shippingCents,
+      expired: line.expired,
     })),
   );
   return (
@@ -93,12 +95,17 @@ function Blocked({ cart }: { cart: Cart }) {
   return (
     <Card role="status">
       <h2 className="font-semibold">
-        {cart.blocker === "line_problem" && "A price is out of date"}
+        {cart.blocker === "too_many" && `An order holds up to ${MAX_CART_LINES} parts`}
+        {cart.blocker === "expired" && "A price has expired"}
+        {cart.blocker === "no_rates" && "We can't take orders right now"}
         {cart.blocker === "below_minimum" && `Orders start at ${formatCents(minOrderCents)}`}
         {cart.blocker === "needs_freight" && "This order needs freight shipping"}
       </h2>
       <p className="mt-2 text-sm text-muted">
-        {cart.blocker === "line_problem" && "Update or remove the marked part to check out."}
+        {cart.blocker === "too_many" &&
+          `Remove ${cart.lines.length - MAX_CART_LINES} to check out, and order the rest separately.`}
+        {cart.blocker === "expired" && "Update or remove the marked part to check out."}
+        {cart.blocker === "no_rates" && "Your cart is saved. Please come back a little later."}
         {cart.blocker === "below_minimum" &&
           `Add ${formatCents(minOrderCents - subtotalCents)} more to check out. Raising a quantity often lowers the price of each part.`}
         {cart.blocker === "needs_freight" && (

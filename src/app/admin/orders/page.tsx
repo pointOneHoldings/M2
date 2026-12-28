@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OrdersTable } from "@/features/orders/orders-table";
-import { listOrdersForAdmin } from "@/features/orders/queries";
+import { beforeParam, listOrdersForAdmin } from "@/features/orders/queries";
 import { STATUS_LABELS, type OrderStatus } from "@/features/orders/status";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -9,9 +9,9 @@ export const metadata: Metadata = { title: "Orders" };
 const FILTERS = ["in_review", "paid", "in_production", "shipped", "delivered", "refunded"] as const;
 
 export default async function AdminOrdersPage({ searchParams }: PageProps<"/admin/orders">) {
-  const { status } = await searchParams;
+  const { status, before } = await searchParams;
   const current: OrderStatus | undefined = FILTERS.find((filter) => filter === status);
-  const orders = await listOrdersForAdmin(current);
+  const page = await listOrdersForAdmin(current, beforeParam(before));
   const link = (label: string, filter?: OrderStatus) => (
     <Link
       key={label}
@@ -29,8 +29,8 @@ export default async function AdminOrdersPage({ searchParams }: PageProps<"/admi
         {link("All")}
         {FILTERS.map((filter) => link(STATUS_LABELS[filter], filter))}
       </nav>
-      {orders.length > 0 ? (
-        <OrdersTable orders={orders} basePath="/admin/orders" showEmail />
+      {page.orders.length > 0 ? (
+        <OrdersTable page={page} status={current} basePath="/admin/orders" showEmail />
       ) : (
         <p className="text-muted">No orders here.</p>
       )}

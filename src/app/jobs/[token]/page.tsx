@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card } from "@/components/ui";
 import { getJob, type Job } from "@/features/orders/jobs";
 import { AddressLines } from "@/features/orders/order-parts";
+import { shippingName } from "@/features/orders/status";
 import { formatDate, formatSize } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -31,7 +32,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
         </div>
         <div>
           <h2 className="mb-1 text-sm font-medium">
-            Ship to, by {job.shipping.carrier} {job.shipping.name}
+            Ship to
+            {job.shipping.maxDays !== null && `, by ${shippingName(job.shipping)}`}
           </h2>
           <AddressLines address={job.shippingAddress} />
         </div>
@@ -64,9 +66,14 @@ function JobItem({
     ["Make from", item.description],
     [
       "Finished size",
-      `${formatSize(analysis.sizeIn)} (file read as ${analysis.units.used === "in" ? "inches" : "millimeters"})`,
+      analysis
+        ? `${formatSize(analysis.sizeIn)} (file read in ${analysis.units.used})`
+        : "See the file. We couldn't measure it.",
     ],
-    ...(analysis.flatSizeIn ? [["Flat size", formatSize(analysis.flatSizeIn)]] : []),
+    ...(analysis?.flatSizeIn ? [["Flat size", formatSize(analysis.flatSizeIn)]] : []),
+    ...(item.shippingAgreed
+      ? [["Shipping", "Agreed for this part. Ask us before you ship it."]]
+      : []),
   ];
   return (
     <Card>
@@ -86,7 +93,7 @@ function JobItem({
           </div>
         ))}
       </dl>
-      {analysis.bends.length > 0 && (
+      {analysis && analysis.bends.length > 0 && (
         <table className="mt-4 w-full text-left text-sm tabular-nums">
           <caption className="mb-1 text-left font-medium">Bends, measured from flat</caption>
           <thead className="text-muted">

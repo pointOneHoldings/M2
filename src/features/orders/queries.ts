@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Address } from "@/contracts/address";
 import { db, files, orderEvents, orderItems, orders, parts, productionJobs, shipments } from "@/db";
@@ -50,11 +50,14 @@ export async function getOrder(orderId: string, user: CurrentUser | null, token?
   return { ...details, isOwner, events: details.events.filter((e) => e.visibleToCustomer) };
 }
 
-/** Finished checkouts, newest first. */
-export const listOrders = (ownerId: string) => listPaid(eq(orders.ownerId, ownerId));
+const PAGE_SIZE = 50;
 
-async function listPaid(where?: SQL) {
-  const rows = await db()
+/** Finished checkouts, newest first. `before` is an order number, for the next page. */
+export const listOrders = (ownerId: string, before?: number) =>
+  listPaid(eq(orders.ownerId, ownerId), before);
+
+async function listPaid(where?: SQL, before?: number) {
+  const found = await db()
     .select({
       id: orders.id,
       number: orders.number,
@@ -65,9 +68,10 @@ async function listPaid(where?: SQL) {
       contactEmail: orders.contactEmail,
     })
     .from(orders)
-    .where(and(isNotNull(orders.paidAt), where))
+    .where(and(isNotNull(orders.paidAt), where, before ? lt(orders.number, before) : undefined))
     .orderBy(desc(orders.number))
-    .limit(200);
+    .limit(PAGE_SIZE + 1);
+  const rows = found.slice(0, PAGE_SIZE);
   const items = await db()
     .select({
       orderId: orderItems.orderId,
@@ -81,9 +85,20 @@ async function listPaid(where?: SQL) {
         rows.map((row) => row.id),
       ),
     );
-  return rows.map((row) => ({ ...row, items: items.filter((item) => item.orderId === row.id) }));
+  return {
+    orders: rows.map((row) => ({
+      ...row,
+      items: items.filter((item) => item.orderId === row.id),
+    })),
+    /** Where the next page starts, or null at the end. */
+    older: found.length > PAGE_SIZE ? rows[PAGE_SIZE - 1].number : null,
+  };
 }
-export type OrderSummary = Awaited<ReturnType<typeof listPaid>>[number];
+export type OrderPage = Awaited<ReturnType<typeof listPaid>>;
+
+/** Reads `?before=` from a page's address. */
+export const beforeParam = (value: string | string[] | undefined) =>
+  z.coerce.number().int().positive().max(2_147_483_647).safeParse(value).data;
 
 /** Fills in the checkout form for someone who has ordered before. */
 export async function lastDelivery(
@@ -98,9 +113,21 @@ export async function lastDelivery(
   return last ?? null;
 }
 
-export async function listOrdersForAdmin(status?: OrderStatus) {
+export async function listOrdersForAdmin(status?: OrderStatus, before?: number) {
   await requireAdmin();
-  return listPaid(status && eq(orders.status, status));
+  return listPaid(status && eq(orders.status, status), before);
+}
+
+/** Paid orders that don't move until a person does something. */
+export async function countWaitingOrders() {
+  await requireAdmin();
+  const rows = await db()
+    .select({ status: orders.status, orders: count() })
+    .from(orders)
+    .where(inArray(orders.status, ["in_review", "paid"]))
+    .groupBy(orders.status);
+  const waiting = (status: OrderStatus) => rows.find((row) => row.status === status)?.orders ?? 0;
+  return { toReview: waiting("in_review"), toSend: waiting("paid") };
 }
 
 export async function getOrderForAdmin(orderId: string) {

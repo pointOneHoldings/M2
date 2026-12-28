@@ -6,8 +6,8 @@
  * agreed yet, so this file is the only one to change when it is.
  */
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
-import { db, files, orderItems, orders, parts, productionJobs } from "@/db";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { db, files, orderItems, orders, parts, productionJobs, quotes } from "@/db";
 import { formatDate, plural } from "@/lib/format";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
@@ -33,7 +33,7 @@ export async function sendJob(
         .select()
         .from(productionJobs)
         .where(eq(productionJobs.orderId, orderId));
-      const items = await itemsOf(orderId);
+      const items = await itemsOf(orderId, tx);
       const pieces = items.reduce((total, item) => total + item.quantity, 0);
       // The order stays locked while this sends, so two requests can't both send it.
       await sendEmail({
@@ -117,9 +117,11 @@ export async function getJob(accessToken: string) {
       configuration: orderItems.configuration,
       analysis: orderItems.analysis,
       quantity: orderItems.quantity,
+      shippingAgreed: isNotNull(quotes.shippingCents).mapWith(Boolean),
       fileName: files.name,
     })
     .from(orderItems)
+    .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
     .innerJoin(parts, eq(parts.id, orderItems.partId))
     .innerJoin(files, eq(files.id, parts.sourceFileId))
     .where(eq(orderItems.orderId, job.orderId))

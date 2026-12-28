@@ -34,9 +34,14 @@ export async function readCadFile(
       cache: "no-store",
     });
     const parsed = cadResponseSchema.safeParse(await response.json());
-    if (parsed.success) return parsed.data;
-    console.error("CAD reader broke the contract", input.requestId, parsed.error.message);
-    return failure("internal");
+    if (parsed.success && !lacksThickness(parsed.data, input.file.format)) return parsed.data;
+    console.error(
+      "CAD reader broke the contract",
+      input.requestId,
+      parsed.error?.message ?? "no thickness for a STEP file",
+    );
+    // A bad answer to a good request will be the same next time. A 500 or 401 may not be.
+    return failure("internal", !response.ok);
   } catch (error) {
     console.error("CAD reader call failed", input.requestId, error);
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
@@ -44,18 +49,25 @@ export async function readCadFile(
   }
 }
 
-function failure(code: "timeout" | "internal"): CadResponse {
+/** Only a DXF may leave the thickness to the customer. A STEP part could be sold too thin. */
+function lacksThickness(response: CadResponse, format: CadRequest["file"]["format"]) {
+  if (response.status !== "ok" || format !== "step") return false;
+  const { kind, thicknessIn, warnings } = response.analysis;
+  const sheet = kind === "flat" || kind === "bent";
+  return sheet && thicknessIn === null && !warnings.some((w) => w.severity === "blocking");
+}
+
+function failure(code: "timeout" | "internal", retryable = true): CadResponse {
+  const what =
+    code === "timeout" ? "This file took too long to read." : "We couldn't read this file.";
   return {
     contractVersion: CAD_CONTRACT_VERSION,
     readerVersion: "none",
     status: "error",
     error: {
       code,
-      message:
-        code === "timeout"
-          ? "This file took too long to read. Please try again."
-          : "We couldn't read this file just now. Please try again.",
-      retryable: true,
+      message: `${what} ${retryable ? "Please try again." : "You can ask us for a quote instead."}`,
+      retryable,
     },
   };
 }

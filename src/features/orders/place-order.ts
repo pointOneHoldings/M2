@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { addressSchema } from "@/contracts/address";
-import { db, orderEvents, orderItems, orders } from "@/db";
+import { db, orderEvents, orderItems, orders, type Queryable } from "@/db";
 import { getCart } from "@/features/cart";
 import { US_STATES } from "./us-states";
 
@@ -13,7 +13,7 @@ export const checkoutSchema = z.object({
     message: "Choose a state",
   }),
   poNumber: z.string().trim().max(50).optional(),
-  shippingRateId: z.uuid(),
+  shippingRateId: z.string().max(100),
   /** What the customer saw, so a price that changed meanwhile is never charged silently. */
   expectedTotalCents: z.number().int(),
 });
@@ -26,13 +26,13 @@ export async function placeOrder(
   ownerId: string,
   input: z.output<typeof checkoutSchema>,
 ): Promise<{ order: PlacedOrder } | { message: string }> {
-  return db().transaction(async (tx) => {
-    const cart = await getCart(ownerId, tx);
-    const shipping = cart.shipping.find((option) => option.rateId === input.shippingRateId);
-    const totalCents = cart.subtotalCents + (shipping?.priceCents ?? 0);
-    if (cart.blocker || !shipping || totalCents !== input.expectedTotalCents)
-      return { message: "Your cart or our prices changed. Please check the new total." };
+  const cart = await getCart(ownerId);
+  const shipping = cart.shipping.find((option) => option.rateId === input.shippingRateId);
+  const totalCents = cart.subtotalCents + (shipping?.priceCents ?? 0);
+  if (cart.blocker || !shipping || totalCents !== input.expectedTotalCents)
+    return { message: "Your cart or our prices changed. Please check the new total." };
 
+  return db().transaction(async (tx) => {
     const { name, carrier, minDays, maxDays } = shipping;
     const [order] = await tx
       .insert(orders)
@@ -72,5 +72,6 @@ export async function placeOrder(
   });
 }
 
-export const itemsOf = (orderId: string) =>
-  db().select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id);
+/** Inside a transaction, pass it: waiting for a second connection can lock up the pool. */
+export const itemsOf = (orderId: string, tx: Queryable = db()) =>
+  tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id);

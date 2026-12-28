@@ -1,6 +1,6 @@
 {
-  "id": "5b065997-2851-4db6-9c52-5f2cc95be297",
-  "prevId": "f80f72e4-6b4f-4a62-9c1d-a8d087b7b82e",
+  "id": "07a4e7f6-ea38-4f06-9bd2-33d0e4e8ddb5",
+  "prevId": "9f8056b8-4e16-4da9-9449-339bd85ced3b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -537,6 +537,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "quantity_breaks": {
+          "name": "quantity_breaks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[1,2,10,50,100,1000]'::jsonb"
         },
         "quantity_discounts": {
           "name": "quantity_discounts",
@@ -2177,7 +2184,7 @@
           "name": "analysis",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "quantity": {
           "name": "quantity",
@@ -2378,6 +2385,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "confirmation_sent_at": {
+          "name": "confirmation_sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2569,6 +2582,45 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.quote_costs": {
+      "name": "quote_costs",
+      "schema": "",
+      "columns": {
+        "quote_id": {
+          "name": "quote_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "breakdown": {
+          "name": "breakdown",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "quote_costs_quote_id_quotes_id_fk": {
+          "name": "quote_costs_quote_id_quotes_id_fk",
+          "tableFrom": "quote_costs",
+          "tableTo": "quotes",
+          "columnsFrom": [
+            "quote_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.quotes": {
       "name": "quotes",
       "schema": "",
@@ -2606,6 +2658,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "analysis": {
+          "name": "analysis",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "quantity": {
           "name": "quantity",
           "type": "integer",
@@ -2630,11 +2688,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "cost_breakdown": {
-          "name": "cost_breakdown",
-          "type": "jsonb",
+        "shipping_cents": {
+          "name": "shipping_cents",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "unit_weight_lb": {
+          "name": "unit_weight_lb",
+          "type": "numeric(10, 4)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_size_in": {
+          "name": "unit_size_in",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
         },
         "expires_at": {
           "name": "expires_at",
@@ -2703,6 +2773,14 @@
           "name": "quotes_quantity_positive",
           "value": "\"quotes\".\"quantity\" > 0"
         },
+        "quotes_shipping": {
+          "name": "quotes_shipping",
+          "value": "\"quotes\".\"shipping_cents\" is null or (\"quotes\".\"source\" = 'custom' and \"quotes\".\"shipping_cents\" >= 0)"
+        },
+        "quotes_weight_positive": {
+          "name": "quotes_weight_positive",
+          "value": "\"quotes\".\"unit_weight_lb\" > 0"
+        },
         "quotes_price_positive": {
           "name": "quotes_price_positive",
           "value": "\"quotes\".\"unit_price_cents\" > 0"
@@ -2714,6 +2792,14 @@
         "quotes_rate_card": {
           "name": "quotes_rate_card",
           "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"rate_card_id\" is not null"
+        },
+        "quotes_analysis": {
+          "name": "quotes_analysis",
+          "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"analysis\" is not null"
+        },
+        "quotes_custom_source": {
+          "name": "quotes_custom_source",
+          "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"configuration\"->>'process' <> 'custom'"
         }
       },
       "isRLSEnabled": false
@@ -2799,38 +2885,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.stripe_events": {
-      "name": "stripe_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

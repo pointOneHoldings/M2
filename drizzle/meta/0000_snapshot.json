@@ -1,5 +1,5 @@
 {
-  "id": "e433bc29-e519-49e0-a56a-f61d174ed60d",
+  "id": "9f8056b8-4e16-4da9-9449-339bd85ced3b",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2184,7 +2184,7 @@
           "name": "analysis",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "quantity": {
           "name": "quantity",
@@ -2583,7 +2583,7 @@
           "name": "analysis",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "quantity": {
           "name": "quantity",
@@ -2608,6 +2608,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "shipping_cents": {
+          "name": "shipping_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "unit_weight_lb": {
           "name": "unit_weight_lb",
@@ -2688,6 +2694,10 @@
           "name": "quotes_quantity_positive",
           "value": "\"quotes\".\"quantity\" > 0"
         },
+        "quotes_shipping": {
+          "name": "quotes_shipping",
+          "value": "\"quotes\".\"shipping_cents\" is null or (\"quotes\".\"source\" = 'custom' and \"quotes\".\"shipping_cents\" >= 0)"
+        },
         "quotes_weight_positive": {
           "name": "quotes_weight_positive",
           "value": "\"quotes\".\"unit_weight_lb\" > 0"
@@ -2703,6 +2713,10 @@
         "quotes_rate_card": {
           "name": "quotes_rate_card",
           "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"rate_card_id\" is not null"
+        },
+        "quotes_analysis": {
+          "name": "quotes_analysis",
+          "value": "\"quotes\".\"source\" = 'custom' or \"quotes\".\"analysis\" is not null"
         },
         "quotes_custom_source": {
           "name": "quotes_custom_source",

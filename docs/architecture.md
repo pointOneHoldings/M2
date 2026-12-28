@@ -22,7 +22,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 - **Visitors become guests** the first time they create something, through `getOrCreateOwnerId()`. A guest is a real user row. When they sign in, `src/server/guests.ts` moves their data to the account. Start all of a drop's uploads in one request: a new visitor's parallel requests would each make a separate guest. A new table with an owner must be added there.
 - **Input:** parse it with Zod in every action and route.
 - **Settings:** read them with `env()`, never `process.env`, and add new ones to `.env.example`.
-- **Tables:** change `src/db/schema`, then run `pnpm db:generate`. Migrations are numbered, so if two branches both add one, delete yours after merging and generate it again. Never edit one that is already in `main`.
+- **Tables:** change `src/db/schema`, then run `pnpm db:generate`. Migrations are numbered, so if two branches both add one, delete yours after merging and generate it again, then recreate your local database. Never edit one that is already in `main`.
 
 ## Files
 
@@ -32,9 +32,9 @@ SVG previews come from customer files. Show them with `<img>`, or clean them bef
 
 ## Parts
 
-`uploading` → `analyzing` → `ready` or `failed`. `readCadFile()` never throws. A part whose analysis is `unsupported` is `ready`: the customer can ask for a custom quote. `failed` means the file couldn't be read.
+`uploading` → `analyzing` → `ready` or `failed`. `readCadFile()` never throws. A part whose analysis is `unsupported` is `ready`: the customer can ask for a custom quote. `failed` means the file couldn't be read. If trying again won't help, the customer can ask for a custom quote here too, and that quote has no measurements.
 
-Reading takes up to a minute, and a guest can sign in meanwhile, which changes the part's owner. Check the owner when the work starts, then save the result by part id alone.
+Reading takes up to a minute, and a guest can sign in meanwhile, which changes the part's owner. Check the owner when the work starts, then save the result by part id alone, and confirm its previews with `confirmPreview()`.
 
 ## Prices
 
@@ -44,7 +44,7 @@ All the types are in `src/contracts/pricing.ts`.
 - `margin` is a share of the selling price: price = cost ÷ (1 − margin).
 - Rate cards don't change once active. Saving new rates makes a new card, and the latest `active_from` in the past is in force.
 - A quote is one price for one part, configuration and quantity, and is never updated. Cart items and orders point at quotes, so a new rate card can't change a price someone has seen.
-- A quote keeps the measurements it priced. If the customer then corrects the units, the part changes and its old quotes don't, so an order copies from the quote, never from the part. The cart marks a line whose part was measured again after it was priced, and it can't be checked out until it's priced again.
+- A quote keeps the measurements it priced, and an order copies from the quote. A part's units can't be corrected once it has a quote, because an old quote in a saved cart or another tab would then be for the wrong size. The customer uploads the file again instead.
 - Our costs and margin live in `quote_costs` and the rate tables. Never send either to the browser.
 - A part the store can't price gets a `custom` configuration: a plain description that an admin writes.
 - Material, size and bend limits are checked in the store, not in the CAD reader.
@@ -66,7 +66,7 @@ describeConfiguration(configuration: PartConfiguration): Promise<{ material: str
 getPart(input: { partId: string; ownerId: string }): Promise<Part | null>
 
 // cart actions, for the current visitor
-addToCart(input: { partId: string; configuration: PartConfiguration; quantity: number; replaceItemId?: string }): Promise<{ ok: true } | { ok: false; issues: ConfigurationIssue[] }>
+addToCart(input: { partId: string; configuration: PartConfiguration; quantity: number; replaceItemId?: string; measuredAt?: string }): Promise<{ ok: true } | { ok: false; issues: ConfigurationIssue[] }>
 addQuoteToCart(quoteId: string): Promise<{ ok: true } | { ok: false; message: string }> // for an answered custom quote
 // cart
 getCartItem(itemId: string): Promise<SavedQuote | null> // so the configurator can edit a cart line
@@ -87,7 +87,8 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 
 ## Orders
 
-- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. Each part counts at its real or its size-based weight, whichever is more, and boxes are filled up to the weight limit. An order that doesn't fit gets a freight message instead of checkout.
+- **Shipping** belongs to the cart feature. It uses the quote's `unitWeightLb` and `unitSizeIn` with the active card's `shipping_rates`. Each part counts at its real or its size-based weight, whichever is more, and boxes are filled up to the weight limit. A cart that doesn't fit gets a freight message instead of checkout.
+- **Agreed shipping:** a part over every method's limits goes to a custom quote. Its answer carries the freight in `shippingCents`: checkout adds that amount and leaves the item out of the rate table.
 - **Minimum order:** checkout stays closed until the subtotal reaches `minOrderCents`, and the cart says how much is missing.
 - **Review** comes after payment. An order at or above `reviewOrderCents` becomes `in_review` instead of `paid`, and an admin releases or refunds it.
 
@@ -97,6 +98,6 @@ An order copies the part's name, configuration and measurements into `order_item
 
 The code is in `src/features/orders`. `lifecycle.ts` holds every status change, `payments.ts` the money and what follows it, `stripe.ts` the calls to Stripe, and `jobs.ts` the hand-off to the shop.
 
-Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`. If either email fails, the admin's order page says so.
+Paying sends the customer an email and the shop a link to a job sheet at `/jobs/<token>`. The sheet has files, choices and the shipping address, and never prices. Sending it moves the order to `in_production`. If either email fails, the admin's order page says so. We get an email ourselves when a paid order needs a person.
 
-Stripe can send an event twice. Insert its id into `stripe_events` first, in the same transaction as the work, and stop if it's already there.
+Stripe can send an event twice, or before the one it depends on. Every handler checks what was already done, so a repeat changes nothing, and throwing makes Stripe send it again later.

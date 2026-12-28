@@ -8,7 +8,7 @@
  * something twice changes nothing.
  */
 import "server-only";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, max, ne } from "drizzle-orm";
 import {
   cartItems,
   carts,
@@ -65,17 +65,44 @@ async function shipDate(tx: Queryable, orderId: string) {
   return addBusinessDays(new Date(), days ?? 0);
 }
 
-/** True the first time, when the emails and the job should go out. */
-export async function completePayment(tx: Queryable, payment: Payment): Promise<boolean> {
+/** Another paid order for the very same prices, as when two old payment pages both get paid. */
+async function paidTwin(tx: Queryable, orderId: string) {
+  const [twin] = await tx
+    .select({ number: orders.number })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
+    .where(
+      and(
+        ne(orders.id, orderId),
+        isNotNull(orders.paidAt),
+        eq(quotes.source, "instant"), // A custom quote may be ordered again on purpose.
+        inArray(
+          orderItems.quoteId,
+          tx
+            .select({ id: orderItems.quoteId })
+            .from(orderItems)
+            .where(eq(orderItems.orderId, orderId)),
+        ),
+      ),
+    )
+    .limit(1);
+  return twin?.number;
+}
+
+/** Changes nothing if the payment was already recorded. */
+export async function completePayment(tx: Queryable, payment: Payment) {
   const { orderId, paymentIntentId, paidCents, taxCents } = payment;
   const order = await lockOrder(tx, orderId, ["pending_payment", "cancelled"]);
-  if (!order) return false;
+  if (!order) return;
 
   const totalCents = order.subtotalCents + order.shippingCents + taxCents;
   const notes: string[] = [];
   if (order.status === "cancelled") notes.push("Paid after its checkout was cancelled.");
   if (paidCents !== totalCents)
     notes.push(`Paid ${formatCents(paidCents)}, but the order is ${formatCents(totalCents)}.`);
+  const twin = await paidTwin(tx, orderId);
+  if (twin) notes.push(`The same parts were already paid for in order ${twin}.`);
   const limit = (await getActiveRateCard(tx))?.reviewOrderCents;
   if (limit != null && order.subtotalCents >= limit)
     notes.push(`Parts come to ${formatCents(limit)} or more.`);
@@ -118,7 +145,6 @@ export async function completePayment(tx: Queryable, payment: Payment): Promise<
       ),
     ),
   );
-  return true;
 }
 
 export async function cancelUnpaid(tx: Queryable, orderId: string) {
@@ -195,8 +221,22 @@ export async function markRefunded(
     "delivered",
   ]);
   if (!order) return null;
-  await moveOrder(tx, orderId, "refunded", "Your order was cancelled and refunded in full.", {
-    actorId,
-  });
+  const arrived = order.status === "shipped" || order.status === "delivered";
+  await moveOrder(
+    tx,
+    orderId,
+    "refunded",
+    arrived ? "We refunded your order in full." : "Your order was cancelled and refunded in full.",
+    { actorId },
+  );
   return order.status;
+}
+
+/** Such as for one bad part. The order carries on. `refundedCents` is everything so far. */
+export async function addPartialRefund(tx: Queryable, orderId: string, refundedCents: number) {
+  const message = `We've refunded ${formatCents(refundedCents)} of your payment.`;
+  await tx.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).for("update");
+  const same = and(eq(orderEvents.orderId, orderId), eq(orderEvents.message, message));
+  if ((await tx.select().from(orderEvents).where(same)).length > 0) return;
+  await tx.insert(orderEvents).values({ orderId, message, visibleToCustomer: true });
 }

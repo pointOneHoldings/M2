@@ -1,20 +1,23 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { Address } from "@/contracts/address";
 import { Button, Card, ErrorText, Field } from "@/components/ui";
 import type { ShippingOption } from "@/features/cart/shipping";
 import { formatCents, formatDate } from "@/lib/format";
 import { checkOut } from "./actions";
 import { addBusinessDays } from "./dates";
+import { shippingName } from "./status";
 import { US_STATES } from "./us-states";
 
 export type Delivery = { contactEmail: string; address: Partial<Address>; poNumber?: string };
 
-/** Such as `Jan 12, 2027 to Jan 15, 2027`, if the order is placed now. */
+/** Such as `Estimated arrival Jan 12, 2027 to Jan 15, 2027`, if the order is placed now. */
 function arrival(productionDays: number, { minDays, maxDays }: ShippingOption) {
+  if (minDays === null || maxDays === null) return "We'll agree the delivery date with you";
   const day = (days: number) => formatDate(addBusinessDays(new Date(), productionDays + days));
-  return minDays === maxDays ? `by ${day(maxDays)}` : `${day(minDays)} to ${day(maxDays)}`;
+  const days = minDays === maxDays ? day(maxDays) : `${day(minDays)} to ${day(maxDays)}`;
+  return `Estimated arrival ${days}`;
 }
 
 const STEPS = ["Address", "Shipping", "Payment"];
@@ -34,10 +37,19 @@ export function CheckoutForm({
   saved: Delivery;
 }) {
   const [step, setStep] = useState(0);
+  const [cameBack, setCameBack] = useState(false);
   const [delivery, setDelivery] = useState(saved);
   const [rateId, setRateId] = useState(shipping[0].rateId);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Keeps the button off until the browser has left.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    // The back button can bring this page back exactly as it was.
+    const onShow = (event: PageTransitionEvent) => event.persisted && setLeaving(false);
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
   // A cart change can replace the options while this form is open.
   const chosen = shipping.find((option) => option.rateId === rateId) ?? shipping[0];
   const totalCents = subtotalCents + chosen.priceCents;
@@ -74,9 +86,8 @@ export function CheckoutForm({
         expectedTotalCents: totalCents,
       });
       if (!result.ok) return setError(result.message);
+      setLeaving(true);
       window.location.assign(result.url);
-      // Keep the button off until the browser has left.
-      await new Promise(() => {});
     });
 
   const { address } = delivery;
@@ -104,6 +115,7 @@ export function CheckoutForm({
             required
             maxLength={200}
             defaultValue={delivery.contactEmail}
+            autoFocus={cameBack} // Otherwise the keyboard starts over at the top of the page.
             hint="For your receipt and tracking number"
           />
           <Field
@@ -207,7 +219,10 @@ export function CheckoutForm({
             <button
               type="button"
               className="self-start text-accent underline"
-              onClick={() => setStep(0)}
+              onClick={() => {
+                setCameBack(true);
+                setStep(0);
+              }}
             >
               Change
             </button>
@@ -223,14 +238,13 @@ export function CheckoutForm({
                   type="radio"
                   name="shipping"
                   checked={option === chosen}
+                  autoFocus={option === chosen}
                   onChange={() => setRateId(option.rateId)}
                 />
                 <span className="flex-1">
-                  <span className="font-medium">
-                    {option.carrier} {option.name}
-                  </span>
+                  <span className="font-medium">{shippingName(option)}</span>
                   <span className="block text-muted">
-                    Arrives {arrival(productionDays, option)}
+                    {arrival(productionDays, option)}
                     {option.boxes > 1 && `, in ${option.boxes} boxes`}
                   </span>
                 </span>
@@ -249,8 +263,8 @@ export function CheckoutForm({
           {taxAdded && (
             <p className="text-sm text-muted">Any sales tax is added on the next page.</p>
           )}
-          <Button className="w-full" disabled={pending} onClick={pay}>
-            {pending ? "Opening the payment page…" : "Continue to payment"}
+          <Button className="w-full" disabled={pending || leaving} onClick={pay}>
+            {pending || leaving ? "Opening the payment page…" : "Continue to payment"}
           </Button>
         </div>
       )}

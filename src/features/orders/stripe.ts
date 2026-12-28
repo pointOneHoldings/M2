@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { orderItems } from "@/db";
 import { env } from "@/server/env";
 import type { PlacedOrder } from "./place-order";
+import { shippingName } from "./status";
 
 let client: Stripe | undefined;
 /** Null when payments are pretend. */
@@ -55,15 +56,13 @@ export function checkoutSessionParams(
       ...items.map((item) =>
         line(item.partName, item.description, item.unitPriceCents, item.quantity, TANGIBLE_GOODS),
       ),
-      line(
-        `${order.shipping.carrier} ${order.shipping.name}`,
-        "Shipping",
-        order.shippingCents,
-        1,
-        SHIPPING,
-      ),
+      line(shippingName(order.shipping), "Shipping", order.shippingCents, 1, SHIPPING),
     ],
-    payment_intent_data: { description: `Order ${order.number}` },
+    // The metadata is copied to the charge, so a refund can be matched to its order.
+    payment_intent_data: {
+      description: `Order ${order.number}`,
+      metadata: { order_id: order.id },
+    },
     success_url: `${APP_URL}/api/checkout/return?order=${order.id}`,
     cancel_url: `${APP_URL}/cart`,
   };
@@ -95,6 +94,10 @@ export async function createCheckoutSession(api: Stripe, order: PlacedOrder, ite
     idempotencyKey: `checkout-${order.id}`,
   });
 }
+
+/** Stripe's short name for what went wrong, such as `charge_already_refunded`. */
+export const stripeErrorCode = (error: unknown) =>
+  error instanceof Stripe.errors.StripeError ? error.code : undefined;
 
 /** The Stripe account may be used for other things, so a session can be someone else's. */
 export const orderIdOf = (session: Stripe.Checkout.Session) =>

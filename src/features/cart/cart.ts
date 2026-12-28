@@ -57,6 +57,7 @@ export async function addPart(input: {
   configuration: PartConfiguration;
   quantity: number;
   replaceItemId?: string;
+  measuredAt?: string;
 }): Promise<AddResult> {
   const { replaceItemId, ...wanted } = input;
   const saved = await saveQuote(wanted);
@@ -93,7 +94,7 @@ export async function addCustomQuote(
 
 export type RepriceResult = { ok: true } | { ok: false; message: string };
 
-/** Prices a line again for this quantity, with today's rates and the part as it is now. */
+/** Prices a line again for this quantity, at today's rates. */
 export async function repriceItem(
   ownerId: string,
   itemId: string,

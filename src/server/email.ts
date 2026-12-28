@@ -1,6 +1,7 @@
 import "server-only";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { siteConfig } from "@/lib/site";
 import { env } from "@/server/env";
 
 export type Email = { to: string; subject: string; text: string };
@@ -16,7 +17,7 @@ export async function sendEmail(email: Email) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${RESEND_API_KEY}` },
-    body: JSON.stringify({ from: EMAIL_FROM, ...email }),
+    body: JSON.stringify({ from: EMAIL_FROM, reply_to: siteConfig.supportEmail, ...email }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok)

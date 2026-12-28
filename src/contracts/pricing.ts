@@ -62,6 +62,8 @@ export type SavedQuote = PartShipping & {
   unitPriceCents: number;
   totalCents: number;
   productionDays: number;
+  /** Shipping agreed in a custom quote, such as freight. Null means use the shipping rates. */
+  shippingCents: number | null;
   expiresAt: Date;
 };
 

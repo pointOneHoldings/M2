@@ -4,7 +4,7 @@ import type { Address } from "@/contracts/address";
 import { PartPicture } from "@/features/cart/part-picture";
 import { formatCents, formatDate } from "@/lib/format";
 import type { OrderDetails } from "./queries";
-import { trackingUrl } from "./status";
+import { shippingName, trackingUrl } from "./status";
 
 export function AddressLines({ address }: { address: Address }) {
   const { name, company, line1, line2, city, state, postalCode, phone } = address;
@@ -59,9 +59,7 @@ export function OrderSummaryCard({ order }: Pick<OrderDetails, "order">) {
       <div>
         <h2 className="mb-1 text-sm font-medium">Ship to</h2>
         <AddressLines address={order.shippingAddress} />
-        <p className="mt-1 text-sm text-muted">
-          {order.shipping.carrier} {order.shipping.name}
-        </p>
+        <p className="mt-1 text-sm text-muted">{shippingName(order.shipping)}</p>
       </div>
       {order.poNumber && (
         <div className="text-sm">
