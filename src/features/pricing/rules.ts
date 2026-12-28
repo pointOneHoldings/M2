@@ -30,8 +30,8 @@ export const processOf = (analysis: PartAnalysis): PartConfiguration["process"] 
 export const offersFor = (analysis: PartAnalysis, catalog: Catalog): StockOffer[] =>
   processOf(analysis) === "tube" ? catalog.tubes : catalog.sheets;
 
-/** Problems with the part itself, which no choice of material can solve. */
-export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
+/** Why the part can't even be costed: something about it wasn't or can't be measured. */
+export function checkMeasurements(analysis: PartAnalysis): ConfigurationIssue[] {
   const blocking = analysis.warnings.filter((warning) => warning.severity === "blocking");
   if (blocking.length > 0) {
     return blocking.map(({ message }) => issue("unsupported_part", message, "custom_quote"));
@@ -43,14 +43,27 @@ export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
       ? analysis.tube !== null
       : analysis.flatSizeIn !== null && analysis.areaSqIn !== null);
   const bendsMissing = analysis.kind === "bent" && analysis.bends.length === 0;
-  // Without these, nobody knows whether the press brake can hold the part.
-  const bendsUnchecked = analysis.bends.some(
-    ({ flangeIn, cutoutDistanceIn }) => flangeIn === undefined || cutoutDistanceIn === undefined,
-  );
-  if (analysis.kind === "unsupported" || !measured || bendsMissing || bendsUnchecked) {
+  if (analysis.kind === "unsupported" || !measured || bendsMissing) {
     return [issue("unsupported_part", "This part needs a quote from our team.", "custom_quote")];
   }
   return [];
+}
+
+/** Problems with the part itself, which no choice of material can solve. */
+export function checkPart(analysis: PartAnalysis): ConfigurationIssue[] {
+  const problems = checkMeasurements(analysis);
+  if (problems.length > 0) return problems;
+  // Without these, nobody knows whether the press brake can hold the part.
+  const unchecked = analysis.bends.some(
+    ({ flangeIn, cutoutDistanceIn }) =>
+      flangeIn === undefined ||
+      cutoutDistanceIn === undefined ||
+      // Null says there are no cutouts, so it can't be right when there are.
+      (cutoutDistanceIn === null && analysis.holes.length > 0),
+  );
+  return unchecked
+    ? [issue("unsupported_part", "Our team has to check the bends on this part.", "custom_quote")]
+    : [];
 }
 
 /** Each bend's angle: the file's, or the customer's where the file leaves it open. */
@@ -114,7 +127,7 @@ function stockProblems(analysis: PartAnalysis, offer: StockOffer, angles: (numbe
             `The shortest flange is ${inches(flange)} in from its bend line. In ${name} it has to be at least ${inches(rate.minFlangeIn!)} in.`,
           );
         const cutout = Math.min(...analysis.bends.map((bend) => bend.cutoutDistanceIn ?? Infinity));
-        if (cutout < rate.minCutoutToBendIn! - LIMIT_TOLERANCE_IN)
+        if (cutout === 0 || cutout < rate.minCutoutToBendIn! - LIMIT_TOLERANCE_IN)
           add(
             "cutout_near_bend",
             cutout === 0

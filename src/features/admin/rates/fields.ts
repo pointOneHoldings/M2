@@ -29,8 +29,8 @@ export const SHEET_FIELDS = {
   maxBendRadiusIn: { label: "Largest radius", unit: "in, inside", ...INCHES, optional: true },
   minFlangeIn: { label: "Min flange", unit: "in, from bend", ...INCHES, optional: true },
   minCutoutToBendIn: {
-    label: "Min cutout",
-    unit: "in, from bend",
+    label: "Hole to bend",
+    unit: "in, at least",
     ...INCHES,
     optional: true,
   },

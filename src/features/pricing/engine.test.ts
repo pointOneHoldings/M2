@@ -309,10 +309,15 @@ test("bending limits", () => {
   const near = beside({ cutoutDistanceIn: 0.4 });
   expect(priced(near, onSheet(EIGHTH), 1, catalog()).status).toBe("priced");
   // What wasn't measured can't be checked, so a person looks at it.
-  for (const missing of [{ flangeIn: undefined }, { cutoutDistanceIn: undefined }])
-    expect(issues(beside(missing), onSheet(EIGHTH), 1, catalog())).toEqual([
-      "unsupported_part:custom_quote",
-    ]);
+  const holes = [{ shape: "round" as const, minWidthIn: 0.5, count: 1 }];
+  for (const part of [
+    beside({ flangeIn: undefined }),
+    beside({ cutoutDistanceIn: undefined }),
+    read(bent, { holes }),
+  ]) {
+    expect(issues(part, onSheet(EIGHTH), 1, catalog())).toEqual(["unsupported_part:custom_quote"]);
+    expect(estimate(part, onSheet(EIGHTH), 1, catalog())).not.toBeNull();
+  }
   const open = read(bent, {
     thicknessIn: null,
     bends: [
