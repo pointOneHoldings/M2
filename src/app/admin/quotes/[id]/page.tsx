@@ -232,7 +232,7 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
               )}
             </p>
             {part.status === "ready" || part.status === "failed" ? (
-              <AnswerForm key={target.seen} {...target} defaults={defaults} />
+              <AnswerForm {...target} defaults={defaults} />
             ) : (
               <p className="text-sm text-muted">
                 This part is being measured. Reload the page in a minute.
