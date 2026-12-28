@@ -15,7 +15,8 @@ import numpy as np
 import shapely
 from shapely import Polygon
 
-from .plane import blank_size, classify_hole, polygon_rings, svg
+from .mesh import extrude
+from .plane import blank_size, classify_holes, polygon_rings, svg, svg_line
 from .result import Analysis, Bend, Unsupported
 from .solid import Edge, Face, Solid, loops, smooth, unit
 
@@ -94,8 +95,15 @@ def measure(solid: Solid, sheet: Sheet, result: Analysis) -> None:
     result.flat_size, turn = blank_size(sheet.pattern)
     pattern = shapely.affinity.rotate(sheet.pattern, turn, origin=(0, 0), use_radians=True)
     spin = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
-    result.holes = [classify_hole(Polygon(r)) for r in pattern.interiors]
-    result.svg = svg(polygon_rings(pattern), [], [line @ spin.T for line in sheet.bend_lines])
+    result.holes = classify_holes([Polygon(r) for r in pattern.interiors])
+    lines = [line @ spin.T for line in sheet.bend_lines]
+    result.svg, result.svg_view = svg(polygon_rings(pattern), [], lines)
+    for bend, line in zip(result.bends, lines, strict=True):
+        bend.line = svg_line(line)
+    if not sheet.bends:
+        result.size = (*result.flat_size, sheet.thickness)
+        result.build_glb = lambda: extrude(pattern, sheet.thickness)
+        return
 
     rotation = sheet.frame
     footprint = shapely.MultiPoint(solid.outline_points @ rotation[:2].T).convex_hull
@@ -106,14 +114,13 @@ def measure(solid: Solid, sheet: Sheet, result: Analysis) -> None:
     low, high = points.min(axis=0), points.max(axis=0)
     result.size = (*size, float(high[2] - low[2]))
     floor = float(sheet.base.origin @ rotation[2])
-    result.glb = solid.preview(
-        rotation, np.array([-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -floor])
-    )
+    move = np.array([-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -floor])
+    result.build_glb = lambda: solid.preview(rotation, move)
 
 
 def _read(solid: Solid, base: Face) -> Sheet:
     not_sheet = Unsupported("not_sheet_or_tube", NOT_SHEET)
-    start = solid.inside_point(base)
+    start = base.inside_point()
     hit = None if start is None else solid.face_hit(start, -base.normal)
     if hit is None:
         raise not_sheet
@@ -158,7 +165,8 @@ def _read(solid: Solid, base: Face) -> Sheet:
         )
 
     frame = _frame(base)
-    pattern, bend_lines = _unfold(base, skin_a, thickness, frame)
+    pattern, fold_lines = _unfold(base, skin_a, thickness, frame)
+    bends, bend_lines = _bends(skin_a, thickness, fold_lines)
     if len(pattern.interiors) + 1 != len(loops_a) or abs(pattern.area - area) > 0.01 * area:
         raise Unsupported(
             "low_confidence", "We couldn't unfold this part cleanly, so we need to check it."
@@ -169,7 +177,7 @@ def _read(solid: Solid, base: Face) -> Sheet:
         area=area,
         pattern=pattern,
         bend_lines=bend_lines,
-        bends=_bends(skin_a, thickness),
+        bends=bends,
         cut_length=cut_length,
         cut_starts=len(loops_a),
         skins=set(skin_a) | set(skin_b),
@@ -257,7 +265,8 @@ def _neutral_radius(face: Face, thickness: float) -> tuple[float, float]:
 
 def _unfold(
     base: Face, skin: dict[int, Face], thickness: float, frame: np.ndarray
-) -> tuple[Polygon, list[np.ndarray]]:
+) -> tuple[Polygon, dict[int, np.ndarray]]:
+    """The flat outline, and where the middle of each curved face lands on it."""
     maps: dict[int, Map2D] = {base.index: lambda p: (np.atleast_2d(p) - base.origin) @ frame[:2].T}
     queue = deque([base])
     while queue:
@@ -278,7 +287,8 @@ def _unfold(
             maps[neighbor.index] = _cross(maps[face.index], face, edge, neighbor, thickness)
             queue.append(neighbor)
 
-    pieces, bend_lines = [], []
+    pieces: list[Polygon] = []
+    fold_lines: dict[int, np.ndarray] = {}
     for index, face in skin.items():
         rings = [maps[index](ring) for ring in face.rings()]
         piece = Polygon(rings[0], rings[1:])
@@ -290,7 +300,7 @@ def _unfold(
                 math.cos(middle) * face.x_axis + math.sin(middle) * face.y_axis
             )
             ends = np.array([foot + along.min() * face.axis, foot + along.max() * face.axis])
-            bend_lines.append(maps[index](ends))
+            fold_lines[index] = maps[index](ends)
     # Neighbouring pieces share an edge to within rounding. Grow and shrink to close the seams.
     seam = 2e-4
     whole = shapely.union_all([p.buffer(seam, join_style="mitre") for p in pieces])
@@ -301,7 +311,7 @@ def _unfold(
             "unsupported_bend",
             "Unfolded, this part overlaps itself, so it can't be cut from one sheet.",
         )
-    return whole, bend_lines
+    return whole, fold_lines
 
 
 def _cross(known: Map2D, face: Face, edge: Edge, neighbor: Face, thickness: float) -> Map2D:
@@ -352,15 +362,17 @@ def _cross(known: Map2D, face: Face, edge: Edge, neighbor: Face, thickness: floa
     )
 
 
-def _bends(skin: dict[int, Face], thickness: float) -> list[Bend]:
+def _bends(
+    skin: dict[int, Face], thickness: float, fold_lines: dict[int, np.ndarray]
+) -> tuple[list[Bend], list[np.ndarray]]:
     """One entry per bend. Pieces of a bend split by a cutout share an axis and count once."""
-    groups: list[tuple[Face, float]] = []
+    groups: list[tuple[Face, float, list[np.ndarray]]] = []
     for face in skin.values():
         if face.kind != "cylinder":
             continue
         along = (np.vstack(face.rings()) - face.origin) @ face.axis
         length = float(np.ptp(along))
-        for i, (other, total) in enumerate(groups):
+        for i, (other, total, lines) in enumerate(groups):
             offset = other.origin - face.origin
             offset = offset - (offset @ face.axis) * face.axis
             if (
@@ -370,12 +382,12 @@ def _bends(skin: dict[int, Face], thickness: float) -> list[Bend]:
                 and abs(other.sweep - face.sweep) < 1e-3
                 and other.convex == face.convex
             ):
-                groups[i] = (other, total + length)
+                groups[i] = (other, total + length, [*lines, fold_lines[face.index]])
                 break
         else:
-            groups.append((face, length))
-    bends = []
-    for face, length in groups:
+            groups.append((face, length, [fold_lines[face.index]]))
+    bends, bend_lines = [], []
+    for face, length, lines in groups:
         inside = _neutral_radius(face, thickness)[1]
         if inside < -1e-4:
             raise Unsupported("unsupported_bend", "The bend radii don't match the thickness.")
@@ -387,4 +399,7 @@ def _bends(skin: dict[int, Face], thickness: float) -> list[Bend]:
                 direction="up" if face.convex else "down",
             )
         )
-    return bends
+        ends = np.vstack(lines)
+        reach = (ends - ends[0]) @ (ends[1] - ends[0])
+        bend_lines.append(ends[[reach.argmin(), reach.argmax()]])
+    return bends, bend_lines

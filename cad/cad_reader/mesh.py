@@ -72,7 +72,12 @@ def extrude(polygon: Polygon, thickness: float) -> bytes:
     x0, y0, x1, y1 = polygon.bounds
     center = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
     # Measuring needs finer curves than a screen does.
-    polygon = polygon.simplify(max(x1 - x0, y1 - y0) * 1e-4)
+    # Ring by ring, because simplifying a perforated sheet as a whole takes far longer.
+    tolerance = max(x1 - x0, y1 - y0) * 1e-4
+    simpler = Polygon(
+        polygon.exterior.simplify(tolerance), [r.simplify(tolerance) for r in polygon.interiors]
+    )
+    polygon = simpler if simpler.is_valid else polygon
     polygon = shapely.orient_polygons(shapely.remove_repeated_points(polygon, 1e-6))
     positions, normals, triangles = [], [], []
     count = 0

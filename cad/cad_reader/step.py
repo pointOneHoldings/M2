@@ -2,9 +2,12 @@
 
 import logging
 import math
+import re
 from pathlib import Path
 
 import numpy as np
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.collections import Sequence_TCollection_AsciiString as Strings
@@ -18,29 +21,38 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Shape
 
 from . import sheet, tube
-from .result import Analysis, Unreadable, Unsupported
-from .solid import Solid
+from .result import Analysis, Units, Unreadable, Unsupported, Warning
+from .solid import Solid, vec
 
-UNIT_MM = {
-    "millimetre": 1.0,
-    "centimetre": 10.0,
-    "metre": 1000.0,
-    "inch": 25.4,
-    "inches": 25.4,
-    "foot": 304.8,
-    "mm": 1.0,
-    "cm": 10.0,
-    "m": 1000.0,
-    "in": 25.4,
-    "ft": 304.8,
+# Millimeters in each unit, by the names STEP files use.
+UNITS: dict[str, tuple[Units, float]] = {
+    "millimetre": ("mm", 1.0),
+    "centimetre": ("cm", 10.0),
+    "metre": ("m", 1000.0),
+    "inch": ("in", 25.4),
+    "inches": ("in", 25.4),
+    "foot": ("ft", 304.8),
+    "feet": ("ft", 304.8),
+    "mm": ("mm", 1.0),
+    "cm": ("cm", 10.0),
+    "m": ("m", 1000.0),
+    "in": ("in", 25.4),
+    "ft": ("ft", 304.8),
 }
-MAX_FACES = 5000
+# OpenCascade takes about 20 seconds to load a sheet with 2,000 holes, and four times that for
+# twice as many. Beyond this, a file might not finish in the time the store allows.
+MAX_FACES = 2500
+
+TOO_DETAILED = Warning(
+    "other", "blocking", "This model is too detailed for an instant price, so we need to check it."
+)
 
 log = logging.getLogger(__name__)
 
 
 def read(path: Path, units_override: str | None = None) -> Analysis:
-    if not path.read_bytes()[:4096].lstrip().startswith(b"ISO-10303-21"):
+    content = path.read_bytes()
+    if not content[:4096].lstrip().startswith(b"ISO-10303-21"):
         raise Unreadable(
             "This file isn't a STEP file. Export it from your CAD program as STEP AP214 or AP242."
         )
@@ -51,6 +63,10 @@ def read(path: Path, units_override: str | None = None) -> Analysis:
             "Try exporting it again as STEP AP214 or AP242."
         )
     result, scale = _units(reader, units_override)
+    if len(re.findall(rb"=\s*(?:ADVANCED_FACE|FACE_SURFACE)\s*\(", content)) > MAX_FACES:
+        # Turning it into shapes is the slow part, so stop before that.
+        result.make_unsupported(TOO_DETAILED)
+        return result
     reader.TransferRoots()
     if reader.NbShapes() == 0:
         raise Unreadable("This STEP file has no 3D shapes in it.", "file_empty")
@@ -82,20 +98,26 @@ def analyze(shape: TopoDS_Shape, result: Analysis) -> None:
         ).warning
 
     result.make_unsupported(problem)
-    try:
-        whole = Solid(shape)
-        points = whole.mesh_points
-        low, high = points.min(axis=0), points.max(axis=0)
-        result.size = tuple(float(v) for v in high - low)
+    faces = _count(shape, TopAbs_FACE)
+    bounds = Bnd_Box()
+    if faces <= MAX_FACES / 10:
+        BRepBndLib.AddOptimal_s(shape, bounds, False, False)
+    else:  # Slightly generous, and much faster.
+        BRepBndLib.Add_s(shape, bounds, False)
+    if bounds.IsVoid():
+        return
+    low, high = vec(bounds.CornerMin()), vec(bounds.CornerMax())
+    result.size = tuple(float(v) for v in high - low)
+    if faces <= MAX_FACES:
         move = np.array([-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]])
-        result.glb = whole.preview(np.eye(3), move)
-    except Exception:
-        log.exception("preview failed")
+        result.build_glb = lambda: Solid(shape).preview(np.eye(3), move)
 
 
 def _single_solid(shape: TopoDS_Shape) -> Solid:
-    if _count(shape, TopAbs_FACE) > MAX_FACES:
-        raise Unsupported("other", "This model is too detailed for an instant price.")
+    faces = _count(shape, TopAbs_FACE)
+    if faces > MAX_FACES:
+        # An assembly can repeat one part many times, which its text doesn't show.
+        raise Unsupported(TOO_DETAILED.code, TOO_DETAILED.message)
     solids = _count(shape, TopAbs_SOLID)
     if solids == 0:
         raise Unsupported(
@@ -106,6 +128,11 @@ def _single_solid(shape: TopoDS_Shape) -> Solid:
         raise Unsupported(
             "multiple_parts",
             f"This file has {solids} separate bodies. Upload one file for each part.",
+        )
+    if _count(TopExp_Explorer(shape, TopAbs_SOLID).Current(), TopAbs_FACE) < faces:
+        raise Unsupported(
+            "multiple_parts",
+            "This file has loose surfaces next to the solid part. Export only the part itself.",
         )
     return _clean(shape)
 
@@ -175,14 +202,13 @@ def _units(reader: STEPControl_Reader, override: str | None) -> tuple[Analysis, 
     lengths, angles, solid_angles = Strings(), Strings(), Strings()
     reader.FileUnits(lengths, angles, solid_angles)
     names = {lengths.Value(i).ToCString().lower() for i in range(1, lengths.Length() + 1)}
-    known = {UNIT_MM[name] for name in names if name in UNIT_MM}
-    file_mm = known.pop() if len(known) == 1 else None
+    known = {UNITS[name] for name in names if name in UNITS}
+    file_unit, file_mm = known.pop() if len(known) == 1 else (None, 1.0)
 
     if override:
         result = Analysis(units=override, units_source="override")
-        drawn_mm = file_mm or 1.0
-        return result, (1.0 if override == "in" else 1 / 25.4) / drawn_mm
-    if file_mm is None:
+        return result, (1.0 if override == "in" else 1 / 25.4) / file_mm
+    if file_unit is None:
         result = Analysis(units="mm", units_source="assumed")
         result.warn(
             "units_assumed",
@@ -191,5 +217,5 @@ def _units(reader: STEPControl_Reader, override: str | None) -> tuple[Analysis, 
             "so check the size.",
         )
     else:
-        result = Analysis(units="in" if file_mm in (25.4, 304.8) else "mm", units_source="file")
+        result = Analysis(units=file_unit, units_source="file")
     return result, 1 / 25.4

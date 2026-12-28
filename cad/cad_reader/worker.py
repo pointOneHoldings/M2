@@ -29,14 +29,23 @@ def main(source: Path, file_format: str, units: str, out: Path) -> None:
         analysis = read(source, None if units == "-" else units)
     except Unreadable as error:
         answer = {"error": {"code": error.code, "message": error.message}}
-    else:
-        if analysis.glb:
-            (out / "part.glb").write_bytes(analysis.glb)
-        if analysis.svg:
-            (out / "part.svg").write_text(analysis.svg)
-        answer = {"analysis": analysis.to_contract()}
-    # Written last and to its own file, because OpenCascade prints to stdout.
-    (out / "result.json").write_text(json.dumps(answer, allow_nan=False))
+        _save(out / "result.json", json.dumps(answer).encode())
+        return
+    if analysis.svg:
+        _save(out / "part.svg", analysis.svg.encode())
+    # OpenCascade prints to stdout, so the answer goes in a file.
+    answer = json.dumps({"analysis": analysis.to_contract()}, allow_nan=False)
+    _save(out / "result.json", answer.encode())
+    # From here on the measurements are safe, even if the 3D preview is too much.
+    if analysis.build_glb:
+        _save(out / "part.glb", analysis.glb)
+
+
+def _save(path: Path, content: bytes) -> None:
+    """The server may look at any moment, so a file appears only when it is complete."""
+    draft = path.with_suffix(".tmp")
+    draft.write_bytes(content)
+    draft.rename(path)
 
 
 if __name__ == "__main__":

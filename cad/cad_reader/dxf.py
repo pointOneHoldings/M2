@@ -1,9 +1,10 @@
 """Opens DXF drawings and measures the closed outlines in them."""
 
+import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,13 +12,14 @@ import ezdxf
 import numpy as np
 import shapely
 from ezdxf import recover, units
+from ezdxf.audit import AuditError
 from ezdxf.document import Drawing
 from ezdxf.entities import DXFEntity
 from shapely import LineString, Polygon, STRtree
 
 from .mesh import extrude
-from .plane import blank_size, classify_hole, polygon_rings, svg
-from .result import Analysis, Bend, Unreadable, Unsupported
+from .plane import blank_size, classify_holes, polygon_rings, svg, svg_line
+from .result import Analysis, Bend, Units, Unreadable, Unsupported
 
 NOMINAL_THICKNESS = 0.125
 FLATNESS = 2e-5  # inches a curve may differ from the segments drawn for it
@@ -25,16 +27,29 @@ SAME_POINT = 1e-4  # inches: endpoints this close are the same point
 MAX_GAP = 5e-3  # inches: a smaller break in an outline is closed, a larger one is reported
 MAX_ENTITIES = 50_000
 MAX_NESTING = 16
+MAX_RADIUS = 1e5  # inches: a "circle" this large is a damaged number
+
+log = logging.getLogger(__name__)
+
+
+def _layer_words(*starts: str) -> re.Pattern[str]:
+    """Layer names with a word starting like this: "BEND", "sheet_bend", "SheetBend".
+
+    Not "Unfolded" or "Sketch", which only happen to contain the letters.
+    """
+    lower, title = "|".join(starts), "|".join(s.title() for s in starts)
+    return re.compile(rf"(?<![A-Za-z])(?i:{lower})|(?<=[a-z])(?:{title})")
+
 
 # What CAD programs call the layers they put bend lines on (Fusion, Inventor, SolidWorks, Onshape).
-BEND_LAYER = re.compile(r"bend|fold", re.I)
+BEND_LAYER = _layer_words("bend", "fold")
 # Construction geometry those programs export next to the outline. It is never cut.
 HELPER_LAYER = re.compile(
     r"bend[_ -]?extent|^iv_(tangent|roll|arc_centers|altrep|tool_center|unconsumed)"
     r"|^tangent|^defpoints$|^dimensions?$|^annotations?$|^center[_ -]?lines?$",
     re.I,
 )
-MARK_LAYER = re.compile(r"etch|engrav|scribe", re.I)
+MARK_LAYER = _layer_words("etch", "engrav", "scribe")
 
 TEXT = {"TEXT", "MTEXT", "ATTRIB", "ATTDEF"}
 HARMLESS = {
@@ -56,8 +71,33 @@ PLAIN_NAMES = {
     "INSERT": "a block we can't open",
 }
 
-IMPERIAL = {units.IN: 1.0, units.FT: 12.0, units.YD: 36.0, units.MI: 63360.0, 8: 1e-6, 9: 1e-3}
-METRIC = {units.MM: 1.0, units.CM: 10.0, units.M: 1000.0, units.DM: 100.0, units.KM: 1e6}
+# $INSUNITS codes: the closest unit the contract has a name for, and its exact size in inches.
+UNITS: dict[int, tuple[Units, float]] = {
+    units.IN: ("in", 1.0),
+    units.FT: ("ft", 12.0),
+    units.YD: ("ft", 36.0),
+    units.MM: ("mm", 1 / 25.4),
+    units.CM: ("cm", 10 / 25.4),
+    units.DM: ("cm", 100 / 25.4),
+    units.M: ("m", 1000 / 25.4),
+}
+# Repairs ezdxf makes that can remove or change something the customer drew.
+DAMAGED = {
+    AuditError.REMOVED_INVALID_GRAPHIC_ENTITY,
+    AuditError.REMOVED_ENTITY_WITH_INVALID_OWNER_HANDLE,
+    AuditError.UNDEFINED_BLOCK,
+    AuditError.UNDEFINED_BLOCK_NAME,
+    AuditError.INVALID_BLOCK_REFERENCE_CYCLE,
+    AuditError.INVALID_FLOATING_POINT_VALUE,
+    AuditError.INVALID_EXTRUSION_VECTOR,
+    AuditError.INVALID_MAJOR_AXIS,
+    AuditError.INVALID_ELLIPSE_RATIO,
+    AuditError.INVALID_SPLINE_DEFINITION,
+    AuditError.INVALID_SPLINE_CONTROL_POINT_COUNT,
+    AuditError.INVALID_SPLINE_FIT_POINT_COUNT,
+    AuditError.INVALID_SPLINE_KNOT_VALUE_COUNT,
+    AuditError.INVALID_SPLINE_WEIGHT_COUNT,
+}
 
 
 @dataclass
@@ -85,38 +125,57 @@ class BendLine:
 
 
 def read(path: Path, units_override: str | None = None) -> Analysis:
-    document = _open(path)
+    document, damaged = _open(path)
     result, scale = _units(document, units_override)
     curves: list[Curve] = []
     bend_curves: list[Curve] = []
+    problem = None
     try:
+        if damaged:
+            raise Unsupported(
+                "low_confidence",
+                "Part of this DXF file is damaged, so something may be missing. "
+                "Export it again, or we'll check it by hand.",
+            )
         cut_curves = _collect(document, scale, result)
         curves = [c for c in cut_curves if not BEND_LAYER.search(c.layer)]
         bend_curves = [c for c in cut_curves if BEND_LAYER.search(c.layer)]
         _measure(curves, bend_curves, result)
     except Unsupported as error:
-        result.make_unsupported(error.warning)
+        problem = error.warning
+    except Exception:
+        # The file opened, so it isn't broken. It is only beyond what we can measure.
+        log.exception("measuring failed")
+        problem = Unsupported(
+            "low_confidence", "We couldn't measure this drawing reliably, so we need to check it."
+        ).warning
+    if problem:
+        result.make_unsupported(problem)
         points = [c.points for c in (*curves, *bend_curves)]
         if points:
             width, height = np.ptp(np.vstack(points), axis=0)
             result.size = (float(width), float(height), 0.0)
-        result.svg = svg([], [c.points for c in curves], [c.points for c in bend_curves])
+        result.svg, result.svg_view = svg(
+            [], [c.points for c in curves], [c.points for c in bend_curves]
+        )
     return result
 
 
-def _open(path: Path) -> Drawing:
+def _open(path: Path) -> tuple[Drawing, bool]:
+    """The drawing, and whether opening it meant repairing geometry."""
     head = path.read_bytes()[:64]
     if head.startswith(b"AC10"):
         raise Unreadable("This is a DWG file. Save it as DXF and upload it again.")
     try:
-        document, _ = recover.readfile(path)
+        document, auditor = recover.readfile(path)
     except (OSError, ezdxf.DXFError, ValueError, KeyError, IndexError, TypeError) as error:
         raise Unreadable(
             "This file couldn't be opened as a DXF file. Try exporting it again as DXF R2010."
         ) from error
     if len(document.modelspace()) == 0:
         raise Unreadable("This DXF file has nothing drawn in it.", "file_empty")
-    return document
+    problems = {entry.code for entry in (*auditor.errors, *auditor.fixes)}
+    return document, bool(problems & DAMAGED)
 
 
 def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
@@ -125,10 +184,9 @@ def _units(document: Drawing, override: str | None) -> tuple[Analysis, float]:
         scale = 1.0 if override == "in" else 1 / 25.4
         return Analysis(units=override, units_source="override"), scale
     code = document.header.get("$INSUNITS", 0)
-    if code in IMPERIAL:
-        return Analysis(units="in", units_source="file"), IMPERIAL[code]
-    if code in METRIC:
-        return Analysis(units="mm", units_source="file"), METRIC[code] / 25.4
+    if code in UNITS:
+        name, scale = UNITS[code]
+        return Analysis(units=name, units_source="file"), scale
     result = Analysis(units="in", units_source="assumed")
     result.warn(
         "units_assumed",
@@ -145,9 +203,15 @@ def _collect(document: Drawing, scale: float, result: Analysis) -> list[Curve]:
     curves: list[Curve] = []
     skipped: Counter[str] = Counter()
     heights: list[float] = []
-    for entity, layer in _explode(document.modelspace()):
+
+    def left_out(entity: DXFEntity, layer: str) -> bool:
+        return bool(
+            layer.lower() in hidden or entity.dxf.get("invisible", 0) or HELPER_LAYER.search(layer)
+        )
+
+    for entity, layer in _explode(document.modelspace(), left_out):
         kind = entity.dxftype()
-        if layer.lower() in hidden or entity.dxf.get("invisible", 0) or HELPER_LAYER.search(layer):
+        if left_out(entity, layer):
             skipped["hidden or helper lines"] += 1
         elif kind in TEXT:
             skipped["text"] += 1
@@ -188,8 +252,10 @@ def _plain(kind: str) -> str:
     return PLAIN_NAMES.get(kind, "an object")
 
 
-def _explode(entities: Iterable[DXFEntity]) -> Iterator[tuple[DXFEntity, str]]:
-    """Every entity with its layer, looking inside blocks."""
+def _explode(
+    entities: Iterable[DXFEntity], closed: Callable[[DXFEntity, str], bool]
+) -> Iterator[tuple[DXFEntity, str]]:
+    """Every entity with its layer, looking inside blocks unless they are `closed`."""
     count = 0
     stack = [(entity, entity.dxf.get("layer", "0"), 0) for entity in reversed(list(entities))]
     while stack:
@@ -197,7 +263,7 @@ def _explode(entities: Iterable[DXFEntity]) -> Iterator[tuple[DXFEntity, str]]:
         count += 1
         if count > MAX_ENTITIES:
             raise Unsupported("other", "This drawing is too detailed for an instant price.")
-        if entity.dxftype() != "INSERT" or depth >= MAX_NESTING:
+        if entity.dxftype() != "INSERT" or depth >= MAX_NESTING or closed(entity, layer):
             yield entity, layer
             continue
         copies = entity.dxf.get("row_count", 1) * entity.dxf.get("column_count", 1)
@@ -237,8 +303,10 @@ def _flatten(entity: DXFEntity, scale: float) -> Iterator[tuple[np.ndarray, floa
         if kind == "ARC":
             start = math.radians(entity.dxf.start_angle)
             sweep = math.radians((entity.dxf.end_angle - entity.dxf.start_angle) % 360) or sweep
-        if radius == 0:
-            return
+        if not 0 < radius < MAX_RADIUS:
+            raise Unsupported(
+                "low_confidence", "This drawing has a circle or arc with an impossible radius."
+            )
         step = 2 * math.acos(max(1 - FLATNESS / radius, 0.9))
         angles = start + np.linspace(0, sweep, max(math.ceil(sweep / step), 8) + 1)
         center = entity.dxf.center
@@ -259,11 +327,17 @@ def _flatten(entity: DXFEntity, scale: float) -> Iterator[tuple[np.ndarray, floa
 
 def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) -> None:
     loops = _loops(_without_duplicates(curves, result), result)
+    if not loops:
+        raise Unsupported(
+            "no_cut_geometry",
+            "This drawing has bend lines but no outline. Put the outline on its own layer.",
+        )
     part = _nest(loops)
+    _check_border(part, result)
     result.area = part.area
     result.cut_length = sum(loop.length for loop in loops)
     result.cut_starts = len(loops)
-    result.holes = [classify_hole(Polygon(ring)) for ring in part.interiors]
+    result.holes = classify_holes([Polygon(ring) for ring in part.interiors])
     result.flat_size, turn = blank_size(part)
     result.size = (*result.flat_size, 0.0)
 
@@ -282,9 +356,12 @@ def _measure(curves: list[Curve], bend_curves: list[Curve], result: Analysis) ->
         shapely.affinity.rotate(shape, turn, origin=(0, 0), use_radians=True)
         for shape in (part, *(b.line for b in lines))
     )
-    result.svg = svg(polygon_rings(part), [], [np.asarray(line.coords) for line in drawn])
+    folds = [np.asarray(line.coords) for line in drawn]
+    result.svg, result.svg_view = svg(polygon_rings(part), [], folds)
+    for bend, fold in zip(result.bends, folds, strict=True):
+        bend.line = svg_line(fold)
     result.nominal_thickness = NOMINAL_THICKNESS
-    result.glb = extrude(part, NOMINAL_THICKNESS)
+    result.build_glb = lambda: extrude(part, NOMINAL_THICKNESS)
 
 
 def _without_duplicates(curves: list[Curve], result: Analysis) -> list[Curve]:
@@ -444,6 +521,28 @@ def _nest(loops: list[Loop]) -> Polygon:
             "Upload one file for each part, with only its cut lines.",
         )
     return Polygon(outer.exterior, [p.exterior for p in holes])
+
+
+def _check_border(part: Polygon, result: Analysis) -> None:
+    """A rectangle around a single shape may be a plate with a window, or a sheet border."""
+    around = Polygon(part.exterior)
+    if len(part.interiors) != 1 or around.area < 0.999 * around.minimum_rotated_rectangle.area:
+        return
+    window = classify_holes([Polygon(part.interiors[0])])[0]
+    if window.shape != "other":
+        return
+    if any(w.code in ("text_not_outlined", "ignored_entities") for w in result.warnings):
+        raise Unsupported(
+            "multiple_parts",
+            "This drawing looks like a part inside a border with notes. "
+            "Upload only the part's cut lines.",
+        )
+    result.warn(
+        "multiple_parts",
+        "warning",
+        "We read the outer rectangle as the part and the shape inside it as a cutout. "
+        "If the rectangle is only a border, remove it and upload the file again.",
+    )
 
 
 def _bend_lines(curves: list[Curve], part: Polygon) -> list[BendLine]:

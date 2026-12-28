@@ -1,12 +1,16 @@
 from math import pi
 
+import ezdxf
 import pytest
+import shapely
 from ezdxf import units
+from shapely import Point, Polygon, affinity
 
 from cad_reader import dxf
+from cad_reader.plane import classify_holes
 from cad_reader.result import Unreadable
 
-from .conftest import blocking, codes
+from .conftest import blocking, codes, without_markers
 
 
 def lines(space, points, **attributes):
@@ -32,7 +36,7 @@ def close(value, tolerance=1e-3):
 def test_plate_matches_the_contract_example(read_dxf, example):
     part, expected = read_dxf(plate), example("response.flat-dxf.json")["analysis"]
     assert part.pop("areaSqIn") == close(expected.pop("areaSqIn"))
-    assert part == expected
+    assert without_markers(part) == expected
 
 
 def test_units(read_dxf):
@@ -40,6 +44,7 @@ def test_units(read_dxf):
     assert read_dxf(plate, units.CM)["sizeIn"] == close([120 / 25.4, 80 / 25.4, 0])
     assert read_dxf(plate, units.FT)["sizeIn"] == close([144, 96, 0])
     assert read_dxf(plate, units.MM, "in")["sizeIn"] == close([12, 8, 0])
+    assert read_dxf(plate, units.CM)["units"] == {"used": "cm", "source": "file"}
     unknown = read_dxf(plate, 0)
     assert unknown["sizeIn"] == close([12, 8, 0])
     assert unknown["units"] == {"used": "in", "source": "assumed"}
@@ -59,7 +64,8 @@ def test_bend_lines(read_dxf):
     assert part["kind"] == "bent"
     assert part["thicknessIn"] is None
     assert part["cutLengthIn"] == close(52.854)
-    assert part["bends"] == [
+    assert [b["line"] for b in part["bends"]] == [[[0, -2], [12, -2]], [[9, 0], [9, -8]]]
+    assert without_markers(part)["bends"] == [
         {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 12, "direction": None},
         {"angleDeg": None, "insideRadiusIn": None, "lengthIn": 8, "direction": "down"},
     ]
@@ -167,3 +173,95 @@ def test_unreadable(tmp_path, content):
     path.write_bytes(content)
     with pytest.raises(Unreadable):
         dxf.read(path)
+
+
+SQUARE = [(0, 0), (5, 0), (5, 5), (0, 5)]
+FRAME = [(-10, -10), (15, -10), (15, 15), (-10, 15)]
+
+
+def test_border_or_plate_with_a_window(read_dxf):
+    def draw(space):
+        lines(space, FRAME)
+        lines(space, SQUARE)
+
+    part = read_dxf(draw)
+    assert part["kind"] == "flat"
+    assert codes(part) == ["multiple_parts"]
+    noted = read_dxf(lambda space: (draw(space), space.add_text("SCALE 1:1")))
+    assert blocking(noted) == ["multiple_parts"]
+
+
+def test_hidden_block_is_left_out(read_dxf):
+    def setup(document):
+        lines(document.blocks.new("TITLE"), FRAME, layer="FRAME")
+        document.layers.add("TITLE").freeze()
+
+    def draw(space):
+        lines(space, SQUARE)
+        space.add_blockref("TITLE", (0, 0), dxfattribs={"layer": "TITLE"})
+
+    part = read_dxf(draw, setup=setup)
+    assert part["flatSizeIn"] == close([5, 5])
+    assert codes(part) == ["ignored_entities"]
+
+
+@pytest.mark.parametrize(
+    ("layer", "kind"),
+    [
+        ("Sketch1", "flat"),
+        ("Unfolded", "flat"),
+        ("Manifold", "flat"),
+        ("ETCH", "unsupported"),
+        ("LaserEtch", "unsupported"),
+        ("BEND", "unsupported"),
+        ("SheetBend", "unsupported"),
+    ],
+)
+def test_layer_names(read_dxf, layer, kind):
+    assert read_dxf(lambda s: lines(s, SQUARE, layer=layer))["kind"] == kind
+
+
+def test_only_bend_lines(read_dxf):
+    part = read_dxf(lambda s: s.add_line((0, 0), (5, 0), dxfattribs={"layer": "BEND"}))
+    assert blocking(part) == ["no_cut_geometry"]
+
+
+@pytest.mark.parametrize("radius", ["0,777", "0.0", "1e13"])
+def test_damaged_circle_is_never_dropped(tmp_path, check_analysis, radius):
+    document = ezdxf.new(units=units.IN)
+    lines(document.modelspace(), SQUARE)
+    document.modelspace().add_circle((2, 2), 0.777)
+    path = tmp_path / "part.dxf"
+    document.saveas(path)
+    text = path.read_text()
+    assert text.count("0.777") == 1
+    path.write_text(text.replace("0.777", radius))
+    assert blocking(check_analysis(dxf.read(path))) == ["low_confidence"]
+
+
+def test_unexpected_errors_go_to_custom_quote(read_dxf, monkeypatch):
+    monkeypatch.setattr(dxf, "_nest", lambda _: 1 / 0)
+    assert blocking(read_dxf(plate)) == ["low_confidence"]
+
+
+disc = Point(0, 0).buffer(1, 64)
+
+
+@pytest.mark.parametrize(
+    ("cutout", "narrowest"),
+    [
+        (shapely.box(1, 1, 3, 2), 1),
+        (disc | shapely.box(0, -0.02, 4, 0.02), 0.04),  # keyhole with a slit
+        (
+            # Two squares joined by a neck.
+            shapely.box(1, 1, 2, 2) | shapely.box(1.9, 1.48, 2.6, 1.52) | shapely.box(2.5, 1, 4, 2),
+            0.04,
+        ),
+        (Polygon([(0, 0), (2, 0), (1, 1.732)]), 1.1547),  # sharp corners don't count
+        (affinity.scale(disc, 2, 1), 2),
+    ],
+)
+def test_narrowest_width(cutout, narrowest):
+    hole = classify_holes([cutout])[0]
+    assert hole.shape == "other"
+    assert hole.width == pytest.approx(narrowest, rel=0.03)

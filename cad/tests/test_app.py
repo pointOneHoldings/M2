@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from cad_reader import app as service
 
+from .conftest import without_markers
 from .parts import rect_tube, strip, write_step
 
 SECRET = {"authorization": "Bearer test-secret"}
@@ -87,7 +88,7 @@ def test_measures_and_stores_previews(client, store, tmp_path, check_response, e
     answer = client.post("/analyze", json=request(store), headers=SECRET)
     assert answer.status_code == 200
     body = check_response(answer.json())
-    assert body["analysis"] == example("response.bent-step.json")["analysis"]
+    assert without_markers(body["analysis"]) == example("response.bent-step.json")["analysis"]
 
     glb, token = store.received["/glb"]
     assert token == "abc"
@@ -164,5 +165,49 @@ def test_slow_file_times_out(client, store, tmp_path, monkeypatch, check_respons
     store.files["/part"] = bracket(tmp_path)
     monkeypatch.setattr(service, "DEADLINE", service.UPLOAD_RESERVE + 0.05)
     started = time.monotonic()
-    assert failure(client, request(store), check_response) == (504, "timeout")
+    answer = client.post("/analyze", json=request(store), headers=SECRET)
+    assert answer.status_code == 504
+    error = check_response(answer.json())["error"]
+    # It got almost no time, so the store should try again.
+    assert (error["code"], error["retryable"]) == ("timeout", True)
     assert time.monotonic() - started < 5
+
+
+def test_long_signed_urls_arrive_unchanged(client, store, tmp_path):
+    query = "?token=" + "a%2Fb" * 1000
+    store.files["/part" + query] = bracket(tmp_path)
+    answer = client.post("/analyze", json=request(store, path="/part" + query), headers=SECRET)
+    assert answer.status_code == 200
+
+
+def test_slow_preview_keeps_the_measurements(client, store, tmp_path, monkeypatch, check_response):
+    store.files["/part"] = bracket(tmp_path)
+    worker = tmp_path / "slow.py"
+    worker.write_text(
+        "import runpy, time\n"
+        "from cad_reader.solid import Solid\n"
+        "Solid.preview = lambda *_: time.sleep(60)\n"
+        "runpy.run_module('cad_reader.worker', run_name='__main__')\n"
+    )
+    real = service.subprocess.Popen
+
+    def popen(command, **options):
+        options["env"] = {**options["env"], "PYTHONPATH": str(options["cwd"])}
+        return real([command[0], str(worker), *command[3:]], **options)
+
+    monkeypatch.setattr(service.subprocess, "Popen", popen)
+    monkeypatch.setattr(service, "PREVIEW_TIME", 0.2)
+    body = client.post("/analyze", json=request(store), headers=SECRET).json()
+    analysis = check_response(body)["analysis"]
+    assert analysis["kind"] == "bent"
+    assert (analysis["previews"]["glb"], analysis["previews"]["svg"]) == (False, True)
+    assert [w["code"] for w in analysis["warnings"]] == ["preview_failed"]
+
+
+def test_too_many_requests_are_told_to_retry(client, store, monkeypatch, check_response):
+    monkeypatch.setattr(service, "places", threading.BoundedSemaphore(1))
+    service.places.acquire()
+    answer = client.post("/analyze", json=request(store), headers=SECRET)
+    assert answer.status_code == 504
+    assert check_response(answer.json())["error"]["retryable"]
+    assert client.get("/health").status_code == 200

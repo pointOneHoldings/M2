@@ -20,6 +20,7 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_VERTEX,
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
+from shapely import Polygon
 
 TANGENT = math.cos(math.radians(1.0))
 
@@ -128,6 +129,16 @@ class Face:
         turn = np.arctan2(offset @ self.y_axis, offset @ self.x_axis) - self.middle_angle
         return (turn + math.pi) % (2 * math.pi) - math.pi
 
+    def inside_point(self) -> np.ndarray | None:
+        """A point on this flat face that isn't in one of its holes."""
+        across = unit(np.cross(self.normal, np.eye(3)[np.argmin(np.abs(self.normal))]))
+        axes = np.array([across, np.cross(self.normal, across)])
+        rings = [(ring - self.origin) @ axes.T for ring in self.rings()]
+        if not rings or len(rings[0]) < 4:
+            return None
+        inside = Polygon(rings[0], rings[1:]).representative_point()
+        return self.origin + np.array([inside.x, inside.y]) @ axes
+
     def rings(self) -> list[np.ndarray]:
         """Boundary loops as closed point lists, outer loop first."""
         outer = BRepTools.OuterWire_s(self.shape)
@@ -227,19 +238,6 @@ class Solid:
                 corners = corners[:, ::-1]
             result[face.index] = (points, corners)
         return result
-
-    @cached_property
-    def mesh_points(self) -> np.ndarray:
-        return np.vstack([points for points, _ in self.triangles.values()])
-
-    def inside_point(self, face: Face) -> np.ndarray | None:
-        """A point well inside a flat face: the middle of its largest triangle."""
-        if face.index not in self.triangles:
-            return None
-        points, corners = self.triangles[face.index]
-        a, b, c = (points[corners[:, i]] for i in range(3))
-        largest = np.linalg.norm(np.cross(b - a, c - a), axis=1).argmax()
-        return (a[largest] + b[largest] + c[largest]) / 3
 
     def preview(self, rotation: np.ndarray, move: np.ndarray) -> bytes:
         from .mesh import glb

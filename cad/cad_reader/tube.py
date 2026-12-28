@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 from shapely import Polygon
 
-from .plane import classify_hole
+from .plane import classify_holes
 from .result import Analysis, Hole, Tube, Unsupported
 from .solid import Edge, Face, Solid, loops, unit
 
@@ -89,7 +89,7 @@ def measure(solid: Solid, reading: TubeReading, result: Analysis) -> None:
     # The section is centered on the profile, because cutouts can shift the outline's middle.
     move = -(rotation @ profile.center)
     move[0] = -(points[:, 0].min() + points[:, 0].max()) / 2
-    result.glb = solid.preview(rotation, move)
+    result.build_glb = lambda: solid.preview(rotation, move)
 
 
 def _round_profile(solid: Solid) -> Profile | None:
@@ -100,13 +100,11 @@ def _round_profile(solid: Solid) -> Profile | None:
     axis, center = main.axis, main.origin
 
     def coaxial(face: Face) -> bool:
+        if face.kind != "cylinder":
+            return False
         offset = face.origin - center
         offset = offset - (offset @ axis) * axis
-        return (
-            face.kind == "cylinder"
-            and abs(face.axis @ axis) > ALIGNED
-            and float(np.linalg.norm(offset)) < NEAR
-        )
+        return abs(face.axis @ axis) > ALIGNED and float(np.linalg.norm(offset)) < NEAR
 
     outer = {
         f.index: f
@@ -339,7 +337,7 @@ def _hole(profile: Profile, loop: list[Edge]) -> Hole:
             return Hole("slot", 2 * arcs[0].radius)
     if not outline.is_valid:
         outline = shapely.convex_hull(outline)
-    return classify_hole(outline)
+    return classify_holes([outline])[0]
 
 
 def _distance_around(profile: Profile, points: np.ndarray) -> np.ndarray:

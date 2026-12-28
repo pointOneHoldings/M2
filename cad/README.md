@@ -7,7 +7,7 @@ Takes one DXF or STEP file and returns the part type, the measurements a price i
 Needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
-cd cad-reader
+cd cad
 CAD_READER_SECRET=dev uv run uvicorn cad_reader.app:app --port 8000
 uv run pytest
 uv run ruff check .
@@ -20,7 +20,7 @@ It needs `libGL` and `libexpat` on the machine, because OpenCascade links to the
 | Variable | Meaning |
 | --- | --- |
 | `CAD_READER_SECRET` | Required. Every request except `/health` is refused without it. |
-| `CAD_READER_WORKERS` | Files measured at once. Defaults to the number of CPU cores. Each can use up to 4 GB of memory. |
+| `CAD_READER_WORKERS` | Files measured at once. Defaults to 2. Each can use up to 4 GB of memory, so set it to fit the machine. |
 
 ## How it decides
 
@@ -35,7 +35,7 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 | File | What it does |
 | --- | --- |
 | `app.py` | HTTP, downloads, uploads and time limits |
-| `worker.py` | Measures one file in a separate process, so a file that crashes or hangs can't take the server down |
+| `worker.py` | Measures one file in a separate process, so a file that crashes or hangs can't take the server down. The measurements are saved before the 3D preview is built |
 | `step.py`, `sheet.py`, `tube.py` | STEP files |
 | `dxf.py` | DXF files |
 | `solid.py` | Reads faces and edges from OpenCascade |
@@ -46,6 +46,7 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 - **Flat size of bent parts** puts the neutral line in the middle of the sheet (K-factor 0.5). It is for pricing and sheet limits. MachineTop's own bend deduction applies to the production flat pattern.
 - **Bends on the same line** count as one bend, even when a cutout splits them.
 - **Bend lines in a DXF** must be on a layer with `bend` or `fold` in its name. Fusion, Inventor and SolidWorks exports usually do this.
+- **A rectangle around one shape** in a DXF is read as a plate with a cutout, with a warning. If the drawing also has notes or dimensions, it is treated as a border and goes to a custom quote.
 - **Gaps in a DXF outline** up to 0.005 in are closed. Larger ones go to a custom quote.
 - **Engraving layers** (`etch`, `engrave`, `scribe`) go to a custom quote, so marks are never cut by mistake.
 - **Rings:** a ring no longer than its wall is thick, or up to 1 in long and shorter than half its diameter, is flat plate. Anything longer is tube.
@@ -53,4 +54,4 @@ A part is only measured when independent checks agree. Otherwise it comes back a
 
 ## Goes to a custom quote for now
 
-Sharp inside bends with no radius, countersinks, chamfers, pockets, threads, dimples and louvers, angle iron and open channels with sharp corners, tapered or oval tube, solid bar, assemblies, and files with several parts.
+Sharp inside bends with no radius, countersinks, chamfers, pockets, threads, dimples and louvers, angle iron and open channels with sharp corners, tapered or oval tube, solid bar, assemblies, files with several parts, and STEP files with more than 2,500 faces, such as a sheet with thousands of holes.

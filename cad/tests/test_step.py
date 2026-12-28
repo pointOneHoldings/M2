@@ -1,11 +1,23 @@
+import time
 from math import pi, sqrt
 
 import pytest
+from OCP.BRep import BRep_Builder
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeWire,
+)
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
+from OCP.TopAbs import TopAbs_SHELL
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS_Compound
 
 from cad_reader import step
 from cad_reader.result import Unreadable
 
-from .conftest import blocking, codes
+from .conftest import blocking, codes, without_markers
 from .parts import (
     box,
     common,
@@ -41,7 +53,7 @@ def test_flat_plate(read_step, unit, turned):
     shape = turn(plate(), (1, 2, 3), 37, (5, -3, 40)) if turned else plate()
     part = read_step(shape, unit)
     assert part["kind"] == "flat"
-    assert part["units"] == {"used": "in" if unit == "INCH" else "mm", "source": "file"}
+    assert part["units"] == {"used": {"INCH": "in", "MM": "mm", "M": "m"}[unit], "source": "file"}
     assert part["sizeIn"] == near([12, 8, 0.25])
     assert part["flatSizeIn"] == near([12, 8])
     assert part["thicknessIn"] == near(0.25)
@@ -83,7 +95,7 @@ def test_flat_disc_with_a_hole_is_not_a_tube(read_step):
 def test_bent_bracket_matches_the_contract_example(read_step, example):
     part = read_step(strip([2.75, (90, 0.125), 1.75], 4, 0.125))
     expected = example("response.bent-step.json")["analysis"]
-    assert part == expected
+    assert without_markers(part) == expected
 
 
 def test_bends_in_both_directions(read_step):
@@ -109,7 +121,7 @@ def test_cutout_across_a_bend_leaves_one_bend(read_step):
 def test_square_tube_with_an_angled_end_matches_the_contract_example(read_step, example):
     waste = turn(box(9, 9, 9, (0, -1, 0)), (0, 1, 0), 45, (22, 0, 0))
     part = read_step(cut(rect_tube(2, 2, 24, 0.125), waste))
-    assert part == example("response.tube-step.json")["analysis"]
+    assert without_markers(part) == example("response.tube-step.json")["analysis"]
 
 
 @pytest.mark.parametrize("turned", [False, True])
@@ -238,3 +250,62 @@ def test_mitred_round_end_length(read_step):
     h = ((a - b) / (a + b)) ** 2
     ellipse = pi * (a + b) * (1 + 3 * h / (10 + sqrt(4 - 3 * h)))
     assert part["cutLengthIn"] == near(2 * pi + ellipse)
+
+
+def ellipse_post(at):
+    """An elliptical post, which has a wall that is neither flat nor round."""
+    curve = gp_Elips(gp_Ax2(gp_Pnt(*map(float, at)), gp_Dir(0, 0, 1)), 0.5, 0.25)
+    wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(curve).Edge()).Wire()
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0, 0, 9)).Shape()
+
+
+def test_elliptical_cutouts(read_step):
+    rounded_plate = turn(rounded_bar(6, 4, 0.25, 0.5), (0, 1, 0), 90)
+    part = read_step(cut(rounded_plate, ellipse_post((2, 3, -4))))
+    assert (part["kind"], part["cutStarts"]) == ("flat", 2)
+    part = read_step(cut(strip([4, (90, 0.125), 2], 4, 0.125), ellipse_post((2, 2, -4))))
+    assert (part["kind"], part["cutStarts"]) == ("bent", 2)
+    part = read_step(cut(round_tube(3, 12, 0.12), ellipse_post((6, 0, -4))))
+    assert (part["kind"], part["cutStarts"]) == ("tube", 4)
+
+
+def compound(*shapes):
+    whole, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(whole)
+    for shape in shapes:
+        builder.Add(whole, shape)
+    return whole
+
+
+def test_loose_surface_next_to_a_solid(read_step):
+    shell = TopExp_Explorer(box(4, 4, 0.25, (5, 0, 0)), TopAbs_SHELL).Current()
+    assert blocking(read_step(compound(box(3, 3, 0.25), shell))) == ["multiple_parts"]
+
+
+def test_bends_are_placed_on_the_flat_pattern(read_step):
+    shape = cut(strip([1, (90, 0.1), 2, (90, 0.1), 1.5], 4, 0.1), box(9, 1, 0.3, (0.9, 1.5, -0.1)))
+    part = read_step(shape)
+    x, y, width, height = part["previews"]["svgViewBox"]
+    assert len(part["bends"]) == 2
+    for bend in part["bends"]:
+        (x1, y1), (x2, y2) = bend["line"]
+        assert x < min(x1, x2) and max(x1, x2) < x + width
+        assert y < min(y1, y2) and max(y1, y2) < y + height
+        # The full bend is drawn, even where a cutout takes some of it away.
+        assert ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 == near(4)
+
+
+def test_many_holes(read_step):
+    """A perforated plate has to fit in the time limit."""
+    tools = [cylinder(0.2, 1, (1 + i, 1 + j, -0.5)) for i in range(20) for j in range(20)]
+    plate = cut(box(21, 21, 0.1), compound(*tools))
+    started = time.monotonic()
+    part = read_step(plate)
+    assert part["holes"] == [{"shape": "round", "minWidthIn": 0.4, "count": 400}]
+    assert time.monotonic() - started < 15
+
+
+def test_too_many_faces(read_step, monkeypatch):
+    monkeypatch.setattr(step, "MAX_FACES", 5)
+    part = read_step(plate())
+    assert blocking(part) == ["other"]

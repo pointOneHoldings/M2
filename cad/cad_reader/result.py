@@ -1,10 +1,14 @@
 """What the geometry code hands back, in the shape contracts/cad-reader defines."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Literal
 
 Severity = Literal["info", "warning", "blocking"]
 Point = tuple[float, float, float]
+Line = tuple[tuple[float, float], tuple[float, float]]
+Units = Literal["in", "ft", "mm", "cm", "m"]
 
 
 @dataclass
@@ -38,6 +42,7 @@ class Bend:
     inside_radius: float | None
     length: float
     direction: Literal["up", "down"] | None
+    line: Line | None = None  # its ends in the SVG's coordinates
 
 
 @dataclass
@@ -61,7 +66,7 @@ class Tube:
 class Analysis:
     """Every length is in inches."""
 
-    units: Literal["in", "mm"]
+    units: Units
     units_source: Literal["file", "override", "assumed"]
     kind: Literal["flat", "bent", "tube", "unsupported"] = "unsupported"
     size: tuple[float, float, float] = (0.0, 0.0, 0.0)
@@ -76,8 +81,14 @@ class Analysis:
     tube: Tube | None = None
     nominal_thickness: float | None = None
     warnings: list[Warning] = field(default_factory=list)
-    glb: bytes | None = None
     svg: str | None = None
+    svg_view: tuple[float, float, float, float] | None = None
+    # Building the 3D preview can be slow, so it waits until the measurements are safe.
+    build_glb: Callable[[], bytes] | None = None
+
+    @cached_property
+    def glb(self) -> bytes | None:
+        return self.build_glb() if self.build_glb else None
 
     def warn(self, code: str, severity: Severity, message: str, at: Point | None = None) -> None:
         self.warnings.append(Warning(code, severity, message, at))
@@ -91,7 +102,7 @@ class Analysis:
         self.warnings.append(reason)
 
     def to_contract(self) -> dict[str, Any]:
-        """The contract's `analysis` object. Preview flags are set again after upload."""
+        """The contract's `analysis` object. Its preview flags say which ones to expect."""
         return {
             "kind": self.kind,
             "units": {"used": self.units, "source": self.units_source},
@@ -110,6 +121,7 @@ class Analysis:
                     "insideRadiusIn": _round(b.inside_radius),
                     "lengthIn": _round(b.length),
                     "direction": b.direction,
+                    "line": b.line and [[_round(v) for v in end] for end in b.line],
                 }
                 for b in self.bends
             ],
@@ -124,9 +136,10 @@ class Analysis:
                 "angledEnds": self.tube.angled_ends,
             },
             "previews": {
-                "glb": self.glb is not None,
+                "glb": self.build_glb is not None,
                 "svg": self.svg is not None,
                 "nominalThicknessIn": self.nominal_thickness,
+                "svgViewBox": self.svg_view and [_round(v) for v in self.svg_view],
             },
             "warnings": [
                 {

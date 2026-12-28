@@ -44,12 +44,21 @@ def check_analysis(check_response):
             }
         )
         blocking = [w["code"] for w in body["warnings"] if w["severity"] == "blocking"]
+        # The rest mirrors checkKind in src/contracts/cad.ts, which the store enforces.
+        if body["units"]["source"] == "assumed":
+            assert "units_assumed" in [w["code"] for w in body["warnings"]]
         if body["kind"] == "unsupported":
             assert blocking
             for name in ("flatSizeIn", "thicknessIn", "areaSqIn", "cutLengthIn", "cutStarts"):
                 assert body[name] is None
+            assert body["tube"] is None and body["bends"] == []
         else:
             assert not blocking
+            assert body["cutLengthIn"] and body["cutStarts"]
+            assert (body["kind"] == "tube") == (body["tube"] is not None)
+            assert (body["kind"] == "bent") == bool(body["bends"])
+            if body["kind"] != "tube":
+                assert body["flatSizeIn"] and body["areaSqIn"]
             assert body["previews"]["glb"]
             assert body["previews"]["svg"] == (body["kind"] != "tube")
         return body
@@ -81,6 +90,15 @@ def read_dxf(tmp_path, check_analysis):
         return check_analysis(dxf.read(path, override))
 
     return read
+
+
+def without_markers(body):
+    """The contract's examples leave out the optional fields that place bend numbers."""
+    body = json.loads(json.dumps(body))
+    body["previews"].pop("svgViewBox")
+    for bend in body["bends"]:
+        bend.pop("line")
+    return body
 
 
 def blocking(body):
