@@ -8,7 +8,7 @@
  * something twice changes nothing.
  */
 import "server-only";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, eq, inArray, max, not } from "drizzle-orm";
 import {
   cartItems,
   carts,
@@ -21,6 +21,7 @@ import {
   shipments,
   type Queryable,
 } from "@/db";
+import { isOffered } from "@/features/cart";
 import { getActiveRateCard } from "@/features/pricing";
 import { formatCents } from "@/lib/format";
 import { addBusinessDays } from "@/lib/business-days";
@@ -63,8 +64,9 @@ export async function moveOrder(
 }
 
 /** For us only. */
-export const addNote = (tx: Queryable, orderId: string, message: string, actorId?: string) =>
-  tx.insert(orderEvents).values({ orderId, message, actorId });
+export async function addNote(tx: Queryable, orderId: string, message: string, actorId?: string) {
+  await tx.insert(orderEvents).values({ orderId, message, actorId });
+}
 
 async function shipDate(tx: Queryable, orderId: string) {
   const [{ days }] = await tx
@@ -86,6 +88,12 @@ export async function completePayment(tx: Queryable, payment: Payment) {
   if (order.status === "cancelled") notes.push("Paid after its checkout was cancelled.");
   if (paidCents !== totalCents)
     notes.push(`Paid ${formatCents(paidCents)}, but the order is ${formatCents(totalCents)}.`);
+  const replaced = await tx
+    .select({ id: quotes.id })
+    .from(orderItems)
+    .innerJoin(quotes, eq(quotes.id, orderItems.quoteId))
+    .where(and(eq(orderItems.orderId, orderId), not(isOffered())));
+  if (replaced.length > 0) notes.push("We changed a custom price while the customer was paying.");
   const limit = (await getActiveRateCard(tx))?.reviewOrderCents;
   if (limit != null && order.subtotalCents >= limit)
     notes.push(`Parts come to ${formatCents(limit)} or more.`);
@@ -131,14 +139,13 @@ export async function completePayment(tx: Queryable, payment: Payment) {
 }
 
 export async function cancelUnpaid(tx: Queryable, orderId: string) {
-  if (!(await lockOrder(tx, orderId, ["pending_payment"]))) return false;
+  if (!(await lockOrder(tx, orderId, ["pending_payment"]))) return;
   await moveOrder(
     tx,
     orderId,
     "cancelled",
     "This checkout wasn't finished, so nothing was charged.",
   );
-  return true;
 }
 
 export const approveOrder = (orderId: string, actorId: string) =>
@@ -158,6 +165,9 @@ export const startProduction = (orderId: string, actorId: string) =>
     return true;
   });
 
+/** Stops a leaked job link from sending the customer email after email. */
+const MAX_SHIPMENTS = 20;
+
 /** Can be repeated with another tracking number, for an order in several boxes. */
 export const shipOrder = (
   orderId: string,
@@ -167,14 +177,35 @@ export const shipOrder = (
 ) =>
   db().transaction(async (tx) => {
     if (!(await lockOrder(tx, orderId, ["in_production", "shipped"]))) return false;
-    const same = and(eq(shipments.orderId, orderId), eq(shipments.trackingNumber, trackingNumber));
-    if ((await tx.select().from(shipments).where(same)).length > 0) return false;
+    const boxes = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
+    if (boxes.length >= MAX_SHIPMENTS) return false;
+    if (boxes.some((box) => box.trackingNumber === trackingNumber)) return false;
     await tx.insert(shipments).values({ orderId, carrier, trackingNumber, shippedAt: new Date() });
     await moveOrder(
       tx,
       orderId,
       "shipped",
       `Shipped with ${carrier}, tracking number ${trackingNumber}.`,
+      { actorId },
+    );
+    return true;
+  });
+
+/** Takes back a wrong tracking number. Without any left, the order hasn't shipped after all. */
+export const removeShipment = (orderId: string, shipmentId: string, actorId: string) =>
+  db().transaction(async (tx) => {
+    if (!(await lockOrder(tx, orderId, ["shipped"]))) return false;
+    const [removed] = await tx
+      .delete(shipments)
+      .where(and(eq(shipments.orderId, orderId), eq(shipments.id, shipmentId)))
+      .returning();
+    if (!removed) return false;
+    const left = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
+    await moveOrder(
+      tx,
+      orderId,
+      left.length > 0 ? "shipped" : "in_production",
+      `Tracking number ${removed.trackingNumber} was a mistake.`,
       { actorId },
     );
     return true;

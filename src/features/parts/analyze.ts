@@ -1,7 +1,7 @@
 /** Sends an uploaded file to the CAD reader and saves what it says. */
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
-import type { LengthUnit } from "@/contracts/cad";
+import type { LengthUnit, PartAnalysis } from "@/contracts/cad";
 import { db, files, parts, quotes } from "@/db";
 import { openQuoteRequest } from "@/features/custom-quotes";
 import { readCadFile } from "@/server/cad-reader";
@@ -35,7 +35,7 @@ export async function analyzePart(input: {
   const { partId, ownerId, units } = input;
   const [part] = await db().select().from(parts).where(ownedPart(partId, ownerId));
   if (!part) return "not_found";
-  if (part.status === "ready" && part.analysis && (!units || units === part.analysis.units.used))
+  if (part.status === "ready" && part.analysis && isMeasuredIn(part.analysis, units))
     return toPartView(part);
 
   const source = await confirmUpload({ fileId: part.sourceFileId, ownerId });
@@ -64,6 +64,9 @@ export async function analyzePart(input: {
   return saved ? toPartView(saved) : ((await getPart({ partId, ownerId })) ?? "not_found");
 }
 
+const isMeasuredIn = (analysis: PartAnalysis, units?: LengthUnit) =>
+  !units || units === analysis.units.used;
+
 /**
  * Marks the part as being analyzed, so that only one request does it, and returns the part as
  * it was. Null if someone else is already on it.
@@ -76,6 +79,9 @@ function claimAnalysis(input: { partId: string; ownerId: string; units?: LengthU
       .where(ownedPart(input.partId, input.ownerId))
       .for("update");
     if (!part || (part.status === "analyzing" && !isStalled(part))) return null;
+    // Someone else finished it since we looked.
+    if (part.status === "ready" && part.analysis && isMeasuredIn(part.analysis, input.units))
+      return null;
 
     // Otherwise a part could be priced small, resized, and bought at the small price.
     if (part.analysis) {

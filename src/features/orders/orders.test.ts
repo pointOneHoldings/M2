@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { carts, db, orderEvents, orders, parts, quotes, rateCards, user } from "@/db";
+import { carts, db, orderEvents, orderItems, orders, parts, quotes, rateCards, user } from "@/db";
 import { seedCatalog } from "@/db/seed";
 import { addPart } from "@/features/cart/cart";
 import { getCart } from "@/features/cart/queries";
@@ -9,7 +9,7 @@ import { sendEmail, type Email } from "@/server/email";
 import { addMeasuredPart, flatAnalysis, steelPlate } from "../../../tests/cart-fixtures";
 import { emptyDatabase } from "../../../tests/empty-database";
 import { getJob, getJobFile, sendJob } from "./jobs";
-import { markDelivered, shipOrder } from "./lifecycle";
+import { markDelivered, removeShipment, shipOrder, startProduction } from "./lifecycle";
 import { approve, closeUnpaidOrders, handleStripeEvent, refundOrder } from "./payments";
 import { checkoutSchema, placeOrder } from "./place-order";
 import { countWaitingOrders, getOrder, listOrders } from "./queries";
@@ -94,6 +94,7 @@ const paidSession = (order: { id: string; totalCents: number }, taxCents = 0, mo
 });
 const pay = (order: { id: string; totalCents: number }, taxCents = 0) =>
   handleStripeEvent(event("checkout.session.completed", paidSession(order, taxCents)));
+const notesOf = (id: string) => db().select().from(orderEvents).where(eq(orderEvents.orderId, id));
 const reload = async (id: string) => (await db().select().from(orders).where(eq(orders.id, id)))[0];
 
 test("an order keeps its own copy, and the cart empties only of what was paid for", async () => {
@@ -256,7 +257,7 @@ test("Stripe's next try finishes what a crash cut short", async () => {
   await expect(pay(order)).rejects.toThrow("mail is down");
   await expect(pay(order)).rejects.toThrow("mail is down");
   expect((await reload(order.id)).status).toBe("paid");
-  const notes = await db().select().from(orderEvents).where(eq(orderEvents.orderId, order.id));
+  const notes = await notesOf(order.id);
   expect(
     notes.filter(({ message }) => message.includes("confirmation couldn't be emailed")),
   ).toHaveLength(1);
@@ -266,6 +267,7 @@ test("Stripe's next try finishes what a crash cut short", async () => {
   expect((await reload(order.id)).status).toBe("in_production");
   expect(toCustomer()).toHaveLength(1);
   expect(toShop()).toHaveLength(1);
+  expect((await notesOf(order.id)).map(({ message }) => message).join()).not.toContain("couldn't");
 });
 
 test("two tabs can't both open a payment page", async () => {
@@ -317,6 +319,70 @@ test("someone is told about a held order even when the customer's email fails", 
   });
   await expect(pay(order)).rejects.toThrow("no such address");
   await db().update(rateCards).set({ reviewOrderCents: null });
+  expect(toAdmin()).toHaveLength(1);
+});
+
+test("refunding a job the shop may have reminds us to call, and keeps what went wrong", async () => {
+  for (const byHand of [true, false]) {
+    const { order } = await newOrder();
+    mail.mockRejectedValue(new Error("mail is down"));
+    await expect(pay(order)).rejects.toThrow();
+    mail.mockReset();
+    if (byHand) await startProduction(order.id, ownerId);
+    await refundOrder(order.id, ownerId);
+    await pay(order); // Too late to confirm, so the note about it stays.
+    const notes = (await notesOf(order.id)).map(({ message }) => message).join();
+    expect(notes).toContain("call them to stop");
+    expect(notes).toContain("confirmation couldn't be emailed");
+  }
+});
+
+test("a price we changed while the customer was paying is held", async () => {
+  const { order } = await newOrder();
+  // No request offers this quote any more.
+  await db()
+    .update(quotes)
+    .set({ source: "custom" })
+    .where(
+      inArray(
+        quotes.id,
+        db()
+          .select({ id: orderItems.quoteId })
+          .from(orderItems)
+          .where(eq(orderItems.orderId, order.id)),
+      ),
+    );
+  await pay(order);
+  expect((await reload(order.id)).status).toBe("in_review");
+});
+
+test("a paid customer reaches their order even when no email can be sent", async () => {
+  const { order } = await newOrder();
+  await db()
+    .update(orders)
+    .set({ stripeCheckoutSessionId: "cs_paid" })
+    .where(eq(orders.id, order.id));
+  vi.mocked(stripe).mockReturnValue({
+    checkout: { sessions: { retrieve: async () => paidSession(order) } },
+  } as unknown as Stripe);
+  mail.mockRejectedValue(new Error("mail is down"));
+  expect(await closeUnpaidOrders(ownerId)).toBe(order.id);
+  expect((await reload(order.id)).status).toBe("paid");
+});
+
+test("one admin's bad address doesn't send the others copies", async () => {
+  await db().update(rateCards).set({ reviewOrderCents: 1 });
+  await db()
+    .insert(user)
+    .values({ id: "gone", name: "Gone", email: "gone@example.com", role: "admin" });
+  const { order } = await newOrder();
+  mail.mockImplementation(async ({ to }: Email) => {
+    if (to.includes("gone@")) throw new Error("no such address");
+  });
+  await expect(pay(order)).rejects.toThrow("no such address");
+  await expect(pay(order)).rejects.toThrow("no such address");
+  await db().update(rateCards).set({ reviewOrderCents: null });
+  await db().delete(user).where(eq(user.id, "gone"));
   expect(toAdmin()).toHaveLength(1);
 });
 
@@ -385,6 +451,11 @@ test("ships in several boxes, then arrives", async () => {
   expect(await box("1Z1")).toBe(true);
   expect(await box("1Z1")).toBe(false);
   expect(await box("1Z2")).toBe(true);
+  // A mistake can be taken back.
+  expect(await box("1Z3")).toBe(true);
+  const wrong = (await getOrder(order.id, null, order.accessToken))!.shipments.at(-1)!;
+  expect(await removeShipment(order.id, wrong.id, ownerId)).toBe(true);
+  expect((await reload(order.id)).status).toBe("shipped");
   expect(await markDelivered(order.id, ownerId)).toBe(true);
   const found = (await getOrder(order.id, null, order.accessToken))!;
   expect(found.order.status).toBe("delivered");

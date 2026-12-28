@@ -71,7 +71,10 @@ export function OrderSummaryCard({ order }: Pick<OrderDetails, "order">) {
   );
 }
 
-export function Shipments({ shipments }: Pick<OrderDetails, "shipments">) {
+export function Shipments({
+  shipments,
+  after,
+}: Pick<OrderDetails, "shipments"> & { after?: (shipmentId: string) => React.ReactNode }) {
   return (
     <ul className="space-y-1 text-sm">
       {shipments.map(({ id, carrier, trackingNumber, shippedAt }) => {
@@ -86,7 +89,7 @@ export function Shipments({ shipments }: Pick<OrderDetails, "shipments">) {
             ) : (
               trackingNumber
             )}
-            <span className="text-muted">, shipped {formatDate(shippedAt)}</span>
+            <span className="text-muted">, shipped {formatDate(shippedAt)}</span> {after?.(id)}
           </li>
         );
       })}

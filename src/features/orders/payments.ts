@@ -49,24 +49,26 @@ export async function startPayment(order: PlacedOrder): Promise<string> {
   return session.url;
 }
 
-/**
- * Records a payment, then tells the customer and the shop. Every step checks whether it was
- * already done, so when something fails halfway, Stripe's next try picks up from there.
- */
-export async function recordPayment(payment: Payment) {
-  const { orderId } = payment;
-  await db().transaction((tx) => completePayment(tx, payment));
-  await tryAll(orderId, [
+/** Tells the customer, the shop and, when it's stuck, the admins. Throws if any wasn't told. */
+const announce = (orderId: string) =>
+  tryAll(orderId, [
     ["The order confirmation couldn't be emailed to the customer.", () => confirmOrder(orderId)],
     [
       "The job couldn't be emailed to the shop.",
       async () => {
         // Does nothing for an order that's held for review.
-        if ((await sendJob(orderId)) === "failed") throw new Error("The job wasn't sent");
+        const result = await sendJob(orderId);
+        if (result === "failed") throw new Error("The job wasn't sent");
+        return result === "sent";
       },
     ],
-    ["We couldn't email the admins about this order.", () => askForHelp(orderId)],
+    ["The admins couldn't be emailed about this order.", () => askForHelp(orderId)],
   ]);
+
+/** For the customer's own request: they've paid, so a lost email isn't their problem. */
+export async function recordPayment(payment: Payment) {
+  await db().transaction((tx) => completePayment(tx, payment));
+  await announce(payment.orderId).catch(() => {}); // Noted on the order, and Stripe's call retries.
 }
 
 /**
@@ -115,7 +117,13 @@ export async function closeUnpaidOrders(ownerId: string): Promise<string | null>
     .where(and(eq(orders.ownerId, ownerId), eq(orders.status, "pending_payment")));
   for (const order of unpaid) {
     if (await closePaymentPage(order)) return order.id;
-    await db().transaction((tx) => cancelUnpaid(tx, order.id));
+    await db().transaction(async (tx) => {
+      const now = await lockOrder(tx, order.id, ["pending_payment"]);
+      // Another tab opened a payment page since, which we haven't closed.
+      if (now && now.stripeCheckoutSessionId !== order.stripeCheckoutSessionId)
+        throw new Error(`Order ${order.id} is being checked out in another tab`);
+      await cancelUnpaid(tx, order.id);
+    });
   }
   return null;
 }
@@ -128,8 +136,9 @@ export async function handleStripeEvent(event: Stripe.Event) {
   switch (event.type) {
     case "checkout.session.completed": {
       const payment = paymentIn(event.data.object);
-      if (payment) await recordPayment(payment);
-      return;
+      if (!payment) return;
+      await db().transaction((tx) => completePayment(tx, payment));
+      return announce(payment.orderId);
     }
     case "checkout.session.expired": {
       const orderId = orderIdOf(event.data.object);

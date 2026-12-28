@@ -29,6 +29,8 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   const single = await price.getByText(/^\$[\d.]+each$/).innerText();
   await price.getByRole("button", { name: "Set quantity to 10", exact: true }).click();
   await expect(price.getByText(/for 10, before shipping/)).toBeVisible();
+  await page.reload();
+  await expect(price.getByText(/for 10, before shipping/)).toBeVisible();
   expect(await price.getByText(/^\$[\d.]+each$/).innerText()).not.toBe(single);
 
   await page.getByRole("button", { name: "Continue to services" }).click();
@@ -60,6 +62,15 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await page.goto("/cart");
   await page.getByRole("link", { name: "Edit plate" }).click();
   await expect(page.getByRole("radio", { name: "3/8 in" })).toBeChecked();
+  await page.getByRole("spinbutton", { name: "Quantity" }).fill("7");
+  await page.getByRole("button", { name: "Continue to services" }).click();
+  await page.getByRole("button", { name: "Continue to finishing" }).click();
+  await page.getByRole("button", { name: "Update cart" }).click();
+  await expect(page.getByRole("spinbutton", { name: "Quantity" })).toHaveValue("7");
+  await expect(page).toHaveURL("/cart");
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Update cart" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Quantity" })).toHaveValue("7");
   await page.goto(new URL(page.url()).pathname);
   await expect(page).toHaveURL("/parts");
 });

@@ -8,7 +8,17 @@
 import "server-only";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, files, orderItems, orders, parts, productionJobs, quotes, shipments } from "@/db";
+import {
+  db,
+  files,
+  orderEvents,
+  orderItems,
+  orders,
+  parts,
+  productionJobs,
+  quotes,
+  shipments,
+} from "@/db";
 import { formatDate, plural } from "@/lib/format";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
@@ -39,6 +49,7 @@ export async function sendJob(
       const pieces = items.reduce((total, item) => total + item.quantity, 0);
       // The order stays locked while this sends, so two requests can't both send it.
       await sendEmail({
+        key: again ? undefined : `${orderId}/job`,
         to,
         subject: `Job ${order.number}: ${plural(items.length, "part")}, ${plural(pieces, "piece")}`,
         text: [
@@ -71,13 +82,27 @@ export async function sendJob(
   }
 }
 
-/** Tells the shop to stop a refunded job, unless it never had it or already shipped it. */
+/** Tells the shop to stop a refunded job, or tells us to when an email isn't enough. */
 export const cancelJob = (orderId: string) =>
-  sendOnce(orderId, "stop_job", ["refunded"], async ({ number }, tx) => {
+  sendOnce(orderId, "stop_job", ["refunded"], async ({ number }, tx, key) => {
     const [job] = await tx.select().from(productionJobs).where(eq(productionJobs.orderId, orderId));
-    const shipped = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
-    if (!job?.sentTo || shipped.length > 0) return;
+    const boxes = await tx.select().from(shipments).where(eq(shipments.orderId, orderId));
+    if (boxes.some((box) => box.deliveredAt)) return;
+    if (boxes.length > 0)
+      return addNote(tx, orderId, "Some of it had shipped. If more is being made, call the shop.");
+    if (!job?.sentTo) {
+      const started = and(
+        eq(orderEvents.orderId, orderId),
+        eq(orderEvents.status, "in_production"),
+      );
+      const byHand = (await tx.select().from(orderEvents).where(started)).length > 0;
+      // A failed email may still have arrived, as when the answer was too slow.
+      if (byHand || job?.error)
+        await addNote(tx, orderId, "The shop may have this job, so call them to stop.");
+      return;
+    }
     await sendEmail({
+      key,
       to: job.sentTo,
       subject: `STOP job ${number}: cancelled`,
       text: `Job ${number} was cancelled. Please stop work on it and don't ship it. Reply if any of it is already made.`,

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, buttonClass, ErrorText } from "@/components/ui";
 import { fetchPart, messageOf, requestAnalysis } from "./client";
@@ -21,6 +22,8 @@ export function PartCard({
   /** Extra controls, shown under the size. */
   children?: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const href = `/parts/${part.id}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const analyzing = busy || part.status === "analyzing";
@@ -79,7 +82,7 @@ export function PartCard({
         {children}
       </div>
       {part.status === "ready" && !analyzing && (
-        <Link href={`/parts/${part.id}`} className={buttonClass()}>
+        <Link href={href} className={buttonClass()}>
           Continue
         </Link>
       )}
@@ -88,8 +91,8 @@ export function PartCard({
           Try again
         </Button>
       )}
-      {part.status === "failed" && !part.error.retryable && (
-        <Link href={`/parts/${part.id}`} className={buttonClass("secondary")}>
+      {part.status === "failed" && !analyzing && pathname !== href && (
+        <Link href={href} className={buttonClass("secondary")}>
           Get a quote
         </Link>
       )}

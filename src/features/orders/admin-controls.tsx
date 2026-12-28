@@ -20,13 +20,11 @@ export function AdminControls({
   status,
   jobSent,
   hasJobAddress,
-  total,
 }: {
   orderId: string;
   status: OrderStatus;
   jobSent: boolean;
   hasJobAddress: boolean;
-  total: string;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<ActionResult>(null);
@@ -80,10 +78,10 @@ export function AdminControls({
         (refunding ? (
           <div className="space-y-3 rounded-md border border-danger p-3 text-sm">
             <p>
-              This returns {total} to the customer and can&apos;t be undone.
+              This returns the full payment to the customer and can&apos;t be undone.
               {jobSent && " The shop gets an email to stop, but call them too."}
             </p>
-            {button(`Refund ${total}`, () => cancelAndRefund(orderId), "primary")}
+            {button("Refund in full", () => cancelAndRefund(orderId), "primary")}
             <Button
               className="w-full"
               variant="secondary"

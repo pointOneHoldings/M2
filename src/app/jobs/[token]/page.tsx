@@ -67,6 +67,16 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
   );
 }
 
+/** The shop needs the rest of the sheet even when a drawing can't be fetched. */
+async function drawingLink(key: string) {
+  try {
+    return await storage().signDownload({ key });
+  } catch (error) {
+    console.error("Could not link to a drawing", key, error);
+    return null;
+  }
+}
+
 async function JobItem({
   item,
   number,
@@ -78,7 +88,7 @@ async function JobItem({
 }) {
   const { analysis, configuration, drawingKey } = item;
   const isBent = analysis !== null && analysis.bends.length > 0;
-  const drawingUrl = isBent && drawingKey && (await storage().signDownload({ key: drawingKey }));
+  const drawingUrl = isBent && drawingKey ? await drawingLink(drawingKey) : null;
   const chosenBends = configuration.process === "sheet" ? configuration.bends : null;
   const facts = [
     ["Quantity", item.quantity.toLocaleString("en-US")],

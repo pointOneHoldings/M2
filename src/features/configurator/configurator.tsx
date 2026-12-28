@@ -107,6 +107,14 @@ export function Configurator({
     window.history.pushState(null, "", `?${params}`);
   }
 
+  /** In the address, so that it's still there after a reload or a change of units. */
+  function rememberQuantity(text: string) {
+    if (!quantitySchema.safeParse(Number(text)).success) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("quantity", String(Number(text)));
+    window.history.replaceState(null, "", `?${params}`);
+  }
+
   function askForQuote() {
     setStepBeforeQuote(step.id);
     goTo("quote");
@@ -152,6 +160,7 @@ export function Configurator({
     <PartViewer
       part={part}
       onRemeasured={() => router.refresh()}
+      onUnitsFailed={live.retry}
       numberBends={step.id === "services"}
       thicknessIn={chosen?.stock.process === "sheet" ? chosen.stock.thicknessIn : null}
       color={finish ?? (material && COLORS[material.category]) ?? DEFAULT_COLOR}
@@ -209,6 +218,7 @@ export function Configurator({
           onQuantity={(text) => {
             setCartError(undefined);
             setQuantityText(text);
+            rememberQuantity(text);
           }}
           onAskForQuote={unpriceable.length > 0 ? null : askForQuote}
         >

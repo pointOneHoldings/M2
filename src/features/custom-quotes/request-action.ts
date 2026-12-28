@@ -50,7 +50,7 @@ export async function requestCustomQuote(
     if (part.status === "analyzing")
       return {
         error: isStalled(part)
-          ? "Measuring this part didn't finish. Reload the page and try that again first."
+          ? "Measuring this part didn't finish. Choose Try again before you send this."
           : "We're still measuring this part. Send your request once that's done.",
       };
     const open = await openQuoteRequest(partId, tx);

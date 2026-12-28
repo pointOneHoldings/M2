@@ -26,26 +26,44 @@ export function BendDrawing({
 function BendNumbers({ analysis }: { analysis: PartAnalysis }) {
   const box = analysis.previews.svgViewBox;
   if (!box || !hasBendLines(analysis)) return null;
-  const radius = Math.max(box[2], box[3]) * 0.035;
+  const labels = placeLabels(analysis.bends, Math.max(box[2], box[3]) * 0.035);
   return (
     <svg viewBox={box.join(" ")} className="absolute inset-0 size-full p-8" aria-hidden>
-      {analysis.bends.map(({ line }, index) => {
-        if (!line) return null;
-        const [[x1, y1], [x2, y2]] = line;
-        return (
-          <g key={index} transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})`}>
-            <circle r={radius} className="fill-accent" />
-            <text
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={radius * 1.2}
-              className="fill-white font-semibold"
-            >
-              {index + 1}
-            </text>
-          </g>
-        );
-      })}
+      {labels.map(({ x, y, number, radius }) => (
+        <g key={number} transform={`translate(${x} ${y})`}>
+          <circle r={radius} className="fill-accent" />
+          <text
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={radius * 1.2}
+            className="fill-white font-semibold"
+          >
+            {number}
+          </text>
+        </g>
+      ))}
     </svg>
   );
+}
+
+/** Numbers sit halfway along their bends, or step along them where they'd cover each other. */
+export function placeLabels(bends: PartAnalysis["bends"], radius: number) {
+  const lines = bends.flatMap(({ line }, index) => (line ? [{ line, number: index + 1 }] : []));
+  const place = (share: (index: number) => number) =>
+    lines.map(({ line: [[x1, y1], [x2, y2]], number }, index) => ({
+      number,
+      x: x1 + (x2 - x1) * share(index),
+      y: y1 + (y2 - y1) * share(index),
+    }));
+  const gap = (points: { x: number; y: number }[]) =>
+    Math.min(
+      ...points.flatMap((a, index) =>
+        points.slice(index + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y)),
+      ),
+    );
+  const middle = place(() => 0.5);
+  const stepped = place((index) => (index + 1) / (lines.length + 1));
+  const best = gap(middle) >= radius * 2.2 || gap(middle) >= gap(stepped) ? middle : stepped;
+  const fitted = Math.min(radius, gap(best) / 2.2);
+  return best.map((point) => ({ ...point, radius: fitted }));
 }

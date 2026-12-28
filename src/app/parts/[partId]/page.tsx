@@ -49,19 +49,18 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
     return (
       <div className="space-y-6">
         {heading}
-        {part.status === "failed" && !part.error.retryable ? (
+        {(part.status !== "failed" || part.error.retryable) && <LibraryPart part={part} />}
+        {part.status === "failed" && (
           <div className="max-w-xl">
             <CustomQuoteForm
               partId={partId}
               quantity={quantity ?? 1}
-              reasons={[part.error.message]}
+              reasons={part.error.retryable ? [] : [part.error.message]}
               contact={contact}
               request={request}
               onBack={null}
             />
           </div>
-        ) : (
-          <LibraryPart part={part} />
         )}
       </div>
     );
@@ -77,7 +76,8 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
         part={part}
         options={options}
         saved={quoted ?? part.configuration}
-        initialQuantity={quantity ?? editing?.quantity ?? 1}
+        // The cart's own quantity, because the address may be from before the last update.
+        initialQuantity={editing?.quantity ?? quantity ?? 1}
         cartItemId={editing && item ? item : null}
         contact={contact}
         request={request}

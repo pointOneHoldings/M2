@@ -18,6 +18,7 @@ export function PartViewer({
   color,
   numberBends = false,
   onRemeasured,
+  onUnitsFailed,
 }: {
   part: ReadyPart;
   /** The chosen sheet's thickness, once there is one. */
@@ -27,6 +28,8 @@ export function PartViewer({
   numberBends?: boolean;
   /** Called after the customer corrects the units. */
   onRemeasured: () => void;
+  /** Called when that didn't work, so the part is as it was. */
+  onUnitsFailed: () => void;
 }) {
   const { analysis, glbUrl, svgUrl } = part;
   const views = [...(glbUrl ? ["3D" as const] : []), ...(svgUrl ? ["2D" as const] : [])];
@@ -79,7 +82,7 @@ export function PartViewer({
           <span className="text-muted">{formatInches(thicknessIn)} thick</span>
         )}
         <div className="w-full pt-1">
-          <UnitsControl part={part} onChange={onRemeasured} />
+          <UnitsControl part={part} onChange={onRemeasured} onFailed={onUnitsFailed} />
         </div>
         {drawnFlat && <span className="w-full text-muted">Shown flat, before it&apos;s bent.</span>}
         {fileNotes(analysis).map((warning, index) => (

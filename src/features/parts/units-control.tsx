@@ -10,9 +10,11 @@ import type { PartView, ReadyPart } from "./part";
 export function UnitsControl({
   part,
   onChange,
+  onFailed,
 }: {
   part: ReadyPart;
   onChange: (part: PartView) => void;
+  onFailed?: () => void;
 }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -26,6 +28,7 @@ export function UnitsControl({
       onChange(await requestAnalysis(part.id, unit));
     } catch (problem) {
       setError(messageOf(problem));
+      onFailed?.();
     } finally {
       setBusy(false);
     }
