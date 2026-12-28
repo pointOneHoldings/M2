@@ -10,7 +10,15 @@ import type {
 } from "@/contracts/pricing";
 import type { QuantityDiscount } from "@/db/schema/catalog";
 import type { Catalog, ServiceOffer, StockOffer } from "./catalog";
-import { checkBends, checkPart, checkServices, checkStock, offersFor, processOf } from "./rules";
+import {
+  checkBends,
+  checkMeasurements,
+  checkPart,
+  checkServices,
+  checkStock,
+  offersFor,
+  processOf,
+} from "./rules";
 
 const SQ_IN_PER_SQ_FT = 144;
 /** The largest unit price that fits in the database, about $21 million. */
@@ -148,7 +156,7 @@ export function estimate(
   quantity: number,
   catalog: Catalog,
 ) {
-  if (checkPart(analysis).length > 0) return null;
+  if (checkMeasurements(analysis).length > 0) return null;
   const { offer, services } = choose(analysis, configuration, catalog);
   if (!offer || services.length < configuration.services.length) return null;
   const cantBend = offer.process === "sheet" && offer.rate.bendEach === null;
