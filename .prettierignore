@@ -1,6 +1,6 @@
 /.next
 /.data
-/cad-reader
+/cad
 /drizzle
 /contracts/**/*.json
 pnpm-lock.yaml

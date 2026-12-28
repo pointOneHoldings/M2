@@ -34,10 +34,10 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 - **Never guess quietly.** If a measurement might be wrong enough to change the price, add a `low_confidence` or more specific warning. Make it `blocking` if the part could be underpriced.
 - **The store checks the rules that protect prices** (`checkKind` in `src/contracts/cad.ts`), which a JSON Schema can't fully express, and rejects an answer that breaks them. A flat or bent STEP part must also have a thickness, unless a warning blocks it.
 - **The reader doesn't know shop limits.** Maximum sizes, smallest holes, bend tooling and available materials are settings in the store. Report the geometry only.
-- **Units:** report the units the file really uses, such as `cm`, in `units.used`. Use `unitsOverride`, then the file's units, then assume inches with a `units_assumed` warning. All output is inches, including warning positions.
+- **Units:** report the units the file really uses, such as `cm`, in `units.used`. Use `unitsOverride`, then the file's units. If the file doesn't say, assume inches for a DXF and millimeters for a STEP file, which is STEP's default, and add a `units_assumed` warning. All output is inches, including warning positions.
 - **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
-- **Bent parts:** if `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.
+- **Bent parts:** the flat size assumes the bend's neutral line runs through the middle of the sheet (K-factor 0.5). The shop's tooling will differ slightly, so the store should leave a margin near sheet limits. If `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.
 - A failed preview isn't an error. Set its flag to false and add `preview_failed` as `info`.
 
 ## Previews
