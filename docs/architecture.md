@@ -68,7 +68,7 @@ The sum itself is in `src/features/pricing/engine.ts` and the limits are in `rul
 - Setup is charged once per line and spread over the quantity.
 - The largest quantity discount reached comes off the selling price. That comes out of the margin. A price below cost goes to a custom quote, and the admin refuses a discount larger than the margin.
 - Unit prices round up to the cent.
-- A bend has to be within the sheet's angle, radius and length limits. The reader doesn't report flange lengths or how close holes are to a bend, so those aren't checked.
+- A bend has to be within the sheet's angle, radius and length limits. Its flanges and the cutouts near it need enough flat metal for the die. When the reader leaves those out, the part goes to a custom quote.
 - An issue is marked `fix` only when another material would really work. Otherwise it's `custom_quote`.
 
 ## Orders

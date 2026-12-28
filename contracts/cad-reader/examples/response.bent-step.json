@@ -29,7 +29,9 @@
         "angleDeg": 90,
         "insideRadiusIn": 0.125,
         "lengthIn": 4,
-        "direction": "up"
+        "direction": "up",
+        "flangeIn": 1.8973,
+        "cutoutDistanceIn": null
       }
     ],
     "tube": null,

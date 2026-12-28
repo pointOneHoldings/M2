@@ -38,6 +38,7 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 - **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
 - **Bent parts:** if `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.
+- **Beside a bend:** `flangeIn` and `cutoutDistanceIn` are measured on the flat pattern from the bend's centre line, for DXF bend lines too. The store compares them with the press brake's limits. Leave one out when it can't be measured, never guess it: a bent part without them goes to a custom quote.
 - A failed preview isn't an error. Set its flag to false and add `preview_failed` as `info`.
 
 ## Previews

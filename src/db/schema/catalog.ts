@@ -168,6 +168,9 @@ export const sheetRates = pgTable(
     maxBendAngleDeg: numeric("max_bend_angle_deg", { precision: 5, scale: 2, mode: "number" }),
     /** Largest inside radius. Anything rounder is rolled, not bent. */
     maxBendRadiusIn: inches("max_bend_radius_in"),
+    /** Both from the bend's centre line on the flat pattern, where the die needs flat metal. */
+    minFlangeIn: inches("min_flange_in"),
+    minCutoutToBendIn: inches("min_cutout_to_bend_in"),
   },
   (t) => [
     primaryKey({ columns: [t.rateCardId, t.sheetStockId] }),
@@ -177,7 +180,7 @@ export const sheetRates = pgTable(
     ),
     check(
       "sheet_rates_bend_limits",
-      sql`${t.bendEach} is null or num_nulls(${t.maxBendLengthIn}, ${t.maxBendAngleDeg}, ${t.maxBendRadiusIn}) = 0`,
+      sql`${t.bendEach} is null or num_nulls(${t.maxBendLengthIn}, ${t.maxBendAngleDeg}, ${t.maxBendRadiusIn}, ${t.minFlangeIn}, ${t.minCutoutToBendIn}) = 0`,
     ),
     check(
       "sheet_rates_size_order",

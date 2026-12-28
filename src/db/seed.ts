@@ -119,6 +119,8 @@ export async function seedCatalog(db: Database) {
             maxBendLengthIn: bendable ? 120 : null,
             maxBendAngleDeg: bendable ? 135 : null,
             maxBendRadiusIn: bendable ? 1 : null,
+            minFlangeIn: bendable ? round(Math.max(0.3, thicknessIn * 5)) : null,
+            minCutoutToBendIn: bendable ? round(Math.max(0.25, thicknessIn * 4)) : null,
           };
         }),
       );

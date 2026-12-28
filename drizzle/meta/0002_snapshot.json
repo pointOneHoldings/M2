@@ -1,6 +1,6 @@
 {
-  "id": "e97b3f6c-b47d-4f0b-a9de-17a5ab617a29",
-  "prevId": "51791814-c889-4171-8c67-2e32be037913",
+  "id": "295e0a2f-ed86-4c86-b9da-8f41454c4d81",
+  "prevId": "9115b161-b7d4-456e-8b62-f0b52f60b073",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -907,6 +907,18 @@
           "type": "numeric(9, 4)",
           "primaryKey": false,
           "notNull": false
+        },
+        "min_flange_in": {
+          "name": "min_flange_in",
+          "type": "numeric(9, 4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "min_cutout_to_bend_in": {
+          "name": "min_cutout_to_bend_in",
+          "type": "numeric(9, 4)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -956,7 +968,7 @@
         },
         "sheet_rates_bend_limits": {
           "name": "sheet_rates_bend_limits",
-          "value": "\"sheet_rates\".\"bend_each\" is null or num_nulls(\"sheet_rates\".\"max_bend_length_in\", \"sheet_rates\".\"max_bend_angle_deg\", \"sheet_rates\".\"max_bend_radius_in\") = 0"
+          "value": "\"sheet_rates\".\"bend_each\" is null or num_nulls(\"sheet_rates\".\"max_bend_length_in\", \"sheet_rates\".\"max_bend_angle_deg\", \"sheet_rates\".\"max_bend_radius_in\", \"sheet_rates\".\"min_flange_in\", \"sheet_rates\".\"min_cutout_to_bend_in\") = 0"
         },
         "sheet_rates_size_order": {
           "name": "sheet_rates_size_order",

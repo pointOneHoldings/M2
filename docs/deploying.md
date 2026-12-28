@@ -14,7 +14,7 @@ A production build refuses to run until these are set, so a stand-in can't reach
 | `STRIPE_TAX`                                                          | `on` once Stripe Tax has your registrations, or `off` to charge no sales tax          |
 | `SHOP_EMAIL`                                                          | Where the shop receives jobs. Optional: without it, an admin passes each job sheet on |
 
-Before each release, run `pnpm db:migrate:production` with the production settings in the environment. It ignores `.env.local`, checks the settings and stops if one is missing. A serverless host may only start the server on the first request, so also check that `/api/health` answers `ok` before sending customers to a new release. Run `pnpm db:seed` once, then replace every rate: the starter ones are made up.
+Before each release, run `pnpm db:migrate:production` with the production settings in the environment. It ignores `.env.local`, checks the settings and stops if one is missing. A serverless host may only start the server on the first request, so also check that `/api/health` answers `ok` before sending customers to a new release. Run `pnpm db:seed` once, then replace every rate and clear the placeholder box on the rates page. The starter rates are made up, so until then a deployment sends every part to a custom quote instead of pricing it.
 
 Vercel Blob and Resend haven't been tried with real accounts yet. Upload, preview and reset a password on the first deployment before relying on them.
 
