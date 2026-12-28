@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
+import type { PartAnalysis } from "@/contracts/cad";
 import {
   partConfigurationSchema,
   quantitySchema,
@@ -12,9 +13,9 @@ import type {
   PriceResult,
   SavedQuote,
 } from "@/contracts/pricing";
-import { db, parts, quotes } from "@/db";
-import { loadCatalog } from "./catalog";
-import { evaluate } from "./engine";
+import { db, parts, quotes, type Queryable } from "@/db";
+import { loadCatalog, type Catalog } from "./catalog";
+import { estimate, evaluate } from "./engine";
 import { checkPart, checkServiceForPart, checkStock, offersFor, processOf } from "./rules";
 
 export type PriceInput = {
@@ -26,19 +27,25 @@ export type PriceInput = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The owner's measured part, or null. */
-async function getAnalysis({ partId, ownerId }: { partId: string; ownerId: string }) {
-  const [part] = await db()
+type PartRef = { partId: string; ownerId: string };
+
+const analysisQuery = ({ partId, ownerId }: PartRef, tx: Queryable = db()) =>
+  tx
     .select({ analysis: parts.analysis })
     .from(parts)
     .where(and(eq(parts.id, partId), eq(parts.ownerId, ownerId), eq(parts.status, "ready")));
-  return part?.analysis ?? null;
-}
 
-async function work(input: PriceInput) {
-  const configuration = partConfigurationSchema.parse(input.configuration);
-  const quantity = quantitySchema.parse(input.quantity);
-  const [analysis, catalog] = await Promise.all([getAnalysis(input), loadCatalog()]);
+const parseInput = (input: PriceInput) => ({
+  ...input,
+  configuration: partConfigurationSchema.parse(input.configuration),
+  quantity: quantitySchema.parse(input.quantity),
+});
+
+function price(
+  { configuration, quantity }: PriceInput,
+  analysis: PartAnalysis | null | undefined,
+  catalog: Catalog | null,
+) {
   const stop = (issue: ConfigurationIssue) => ({
     status: "unavailable" as const,
     issues: [issue],
@@ -57,52 +64,84 @@ async function work(input: PriceInput) {
       resolution: "custom_quote",
     });
   }
-  const result = evaluate(analysis, configuration, quantity, catalog);
-  return result.status === "priced"
-    ? { ...result, configuration, quantity, card: catalog.card }
-    : result;
+  return evaluate(analysis, configuration, quantity, catalog);
 }
 
 /** The price to show. Nothing is saved, and nothing here says what the part costs us. */
 export async function priceConfiguration(input: PriceInput): Promise<PriceResult> {
-  const result = await work(input);
+  const parsed = parseInput(input);
+  const [[part], catalog] = await Promise.all([analysisQuery(parsed), loadCatalog()]);
+  const result = price(parsed, part?.analysis, catalog);
   if (result.status === "unavailable") return result;
-  const { status, quantity, unitPriceCents, totalCents, breaks, productionDays } = result;
-  return { status, quantity, unitPriceCents, totalCents, breaks, productionDays };
+  const { status, unitPriceCents, totalCents, breaks, productionDays } = result;
+  return {
+    status,
+    quantity: parsed.quantity,
+    unitPriceCents,
+    totalCents,
+    breaks,
+    productionDays,
+  };
 }
 
 /** Works the price out again and saves it, so a cart can point at it. */
 export async function saveQuote(
   input: PriceInput,
 ): Promise<{ quote: SavedQuote } | { issues: ConfigurationIssue[] }> {
-  const result = await work(input);
-  if (result.status === "unavailable") return { issues: result.issues };
-  const { card, configuration, quantity, unitPriceCents, totalCents, productionDays } = result;
-  const [quote] = await db()
-    .insert(quotes)
-    .values({
-      partId: input.partId,
-      rateCardId: card.id,
-      configuration,
-      quantity,
-      unitPriceCents,
-      totalCents,
-      productionDays,
-      costBreakdown: result.breakdown,
-      expiresAt: new Date(Date.now() + card.quoteValidDays * DAY_MS),
-    })
-    // Named columns: the cost breakdown must not leave the server.
-    .returning({
-      id: quotes.id,
-      partId: quotes.partId,
-      configuration: quotes.configuration,
-      quantity: quotes.quantity,
-      unitPriceCents: quotes.unitPriceCents,
-      totalCents: quotes.totalCents,
-      productionDays: quotes.productionDays,
-      expiresAt: quotes.expiresAt,
-    });
-  return { quote };
+  const parsed = parseInput(input);
+  const catalog = await loadCatalog();
+  return db().transaction(async (tx) => {
+    // The lock stops the part being measured again, at another size, until the quote is saved.
+    const [part] = await analysisQuery(parsed, tx).for("share");
+    const result = price(parsed, part?.analysis, catalog);
+    if (result.status === "unavailable") return { issues: result.issues };
+    const { card } = catalog!;
+    const { unitPriceCents, totalCents, productionDays, breakdown } = result;
+    const [quote] = await tx
+      .insert(quotes)
+      .values({
+        partId: parsed.partId,
+        rateCardId: card.id,
+        configuration: parsed.configuration,
+        quantity: parsed.quantity,
+        unitPriceCents,
+        totalCents,
+        productionDays,
+        costBreakdown: breakdown,
+        expiresAt: new Date(Date.now() + card.quoteValidDays * DAY_MS),
+      })
+      // Named columns: the cost breakdown must not leave the server.
+      .returning({
+        id: quotes.id,
+        partId: quotes.partId,
+        configuration: quotes.configuration,
+        quantity: quotes.quantity,
+        unitPriceCents: quotes.unitPriceCents,
+        totalCents: quotes.totalCents,
+        productionDays: quotes.productionDays,
+        expiresAt: quotes.expiresAt,
+      });
+    return { quote };
+  });
+}
+
+/**
+ * For an admin pricing by hand: our cost and usual price for a part outside the limits. Null
+ * when it wasn't measured well enough or the choices have no rate. Never show it to a customer.
+ */
+export async function estimatePrice(
+  analysis: PartAnalysis,
+  configuration: PartConfiguration,
+  quantity: number,
+) {
+  const catalog = await loadCatalog();
+  const price = catalog && estimate(analysis, configuration, quantity, catalog);
+  if (!price || price.unitPriceCents === null) return null;
+  return {
+    quantity,
+    costCents: Math.ceil(price.breakdown.unitCost * 100 - 1e-6),
+    unitPriceCents: price.unitPriceCents,
+  };
 }
 
 /**
@@ -110,12 +149,10 @@ export async function saveQuote(
  * Null when the part isn't this owner's or hasn't been measured. For a part that can't be
  * priced instantly, every stock carries that reason, but can still be named in a request.
  */
-export async function getPartOptions(input: {
-  partId: string;
-  ownerId: string;
-}): Promise<PartOptions | null> {
-  const [analysis, catalog] = await Promise.all([getAnalysis(input), loadCatalog()]);
-  if (!analysis) return null;
+export async function getPartOptions(input: PartRef): Promise<PartOptions | null> {
+  const [[part], catalog] = await Promise.all([analysisQuery(input), loadCatalog()]);
+  if (!part?.analysis) return null;
+  const { analysis } = part;
   const process = processOf(analysis);
   if (!catalog) return { process, materials: [], services: [] };
 

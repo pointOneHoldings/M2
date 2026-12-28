@@ -6,7 +6,7 @@ import flat from "../../../contracts/cad-reader/examples/response.flat-dxf.json"
 import tube from "../../../contracts/cad-reader/examples/response.tube-step.json";
 import unsupported from "../../../contracts/cad-reader/examples/response.unsupported-step.json";
 import type { Catalog, SheetOffer, TubeOffer } from "./catalog";
-import { discountFor, evaluate, sellingPriceCents } from "./engine";
+import { discountFor, estimate, evaluate, sellingPriceCents } from "./engine";
 
 const QUARTER = "00000000-0000-4000-8000-000000000001";
 const EIGHTH = "00000000-0000-4000-8000-000000000002";
@@ -215,9 +215,11 @@ test("a price is never below cost", () => {
   expect(breaks.map(({ quantity }) => quantity)).toEqual([1, 2, 10, 50]);
 });
 
-test("a total too large for the database goes to a person", () => {
-  const dear = catalog({ sheets: [sheet(QUARTER, 0.25, { materialPerSqFt: 1000 })] });
-  expect(issues(read(flat), onSheet(), 100_000, dear)).toEqual(["below_cost:custom_quote"]);
+test("a price too large for the database goes to a person", () => {
+  const dear = catalog({
+    sheets: [sheet(QUARTER, 0.25, { materialPerSqFt: 100_000, setup: 1e8 })],
+  });
+  expect(issues(read(flat), onSheet(), 1, dear)).toEqual(["below_cost:custom_quote"]);
 });
 
 test("parts that can't be measured are never priced", () => {
@@ -309,4 +311,14 @@ test("services have to be offered, suit the part and have a valid option", () =>
   expect(withServices(read(bent), { serviceId: "coat", optionId: "black" })).toEqual(no);
   const coat = { serviceId: "coat", optionId: "black" };
   expect(withServices(read(flat), coat, coat)).toEqual(no);
+});
+
+test("an estimate ignores limits, but never guesses", () => {
+  const long = read(flat, { flatSizeIn: [160, 20] });
+  expect(issues(long, onSheet(), 1, catalog())).toEqual(["too_large:custom_quote"]);
+  expect(estimate(long, onSheet(), 1, catalog())?.unitPriceCents).toBeGreaterThan(0);
+  expect(estimate(read(unsupported), onSheet(), 1, catalog())).toBeNull();
+  expect(estimate(read(flat), onSheet(SQUARE_2), 1, catalog())).toBeNull();
+  const flatOnly = catalog({ sheets: [sheet(EIGHTH, 0.12, { bendEach: null })] });
+  expect(estimate(read(bent), onSheet(EIGHTH), 1, flatOnly)).toBeNull();
 });

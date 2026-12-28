@@ -12,6 +12,7 @@ const ownerId = "owner";
 let partId: string;
 let unmeasuredId: string;
 let configuration: PartConfiguration;
+let pending: ReturnType<typeof saveQuote>;
 
 beforeAll(async () => {
   await emptyDatabase();
@@ -131,4 +132,19 @@ test("a new rate card replaces the old one, and a future one doesn't yet", async
   expect(await offered()).toBe(24);
   await addCard(new Date());
   expect(await offered()).toBe(1);
+});
+
+test("a quote waits for a part that is being measured again", async () => {
+  await db().transaction(async (tx) => {
+    await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
+    const saving = saveQuote({ partId, ownerId, configuration, quantity: 3 });
+    const first = await Promise.race([
+      saving.then(() => "saved"),
+      new Promise((resolve) => setTimeout(() => resolve("waiting"), 200)),
+    ]);
+    expect(first).toBe("waiting");
+    await tx.update(parts).set({ status: "analyzing" }).where(eq(parts.id, partId));
+    pending = saving;
+  });
+  expect(await pending).toMatchObject({ issues: [{ code: "not_analyzed" }] });
 });
