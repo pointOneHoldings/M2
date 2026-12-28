@@ -16,6 +16,9 @@ export type CurrentUser = {
 
 const ADMIN_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
+export const needsFreshSignIn = (user: CurrentUser) =>
+  user.isAdmin && Date.now() - user.signedInAt.getTime() > ADMIN_SESSION_MS;
+
 /** Null for a visitor who hasn't uploaded anything or signed in. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // Read the request before anything else, so a build never tries to render these pages.
@@ -67,6 +70,6 @@ export async function requireAccount(returnTo: string): Promise<CurrentUser> {
 export async function requireAdmin(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user?.isAdmin) notFound();
-  if (Date.now() - user.signedInAt.getTime() > ADMIN_SESSION_MS) redirect("/sign-in?next=/admin");
+  if (needsFreshSignIn(user)) redirect("/sign-in?next=/admin");
   return user;
 }
