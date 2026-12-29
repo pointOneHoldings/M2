@@ -38,6 +38,7 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 - **DXF with bend lines** is `bent`. `thicknessIn` and `insideRadiusIn` are null, and so is `angleDeg` unless the file gives it. The customer picks the angle and direction in the configurator.
 - **DXF size** is that of the flat drawing, even with bend lines.
 - **Bent parts:** the flat size assumes the bend's neutral line runs through the middle of the sheet (K-factor 0.5). The shop's tooling will differ slightly, so the store should leave a margin near sheet limits. If `flatSizeIn` can't be worked out, return null. The store then can't check that the part fits a sheet, so also add a `blocking` warning.
+- **Beside a bend:** `flangeIn` and `cutoutDistanceIn` are measured on the flat pattern from the bend's centre line, for DXF bend lines too. The store compares them with the press brake's limits. Leave one out when it can't be measured, never guess it: a bent part without them goes to a custom quote.
 - A failed preview isn't an error. Set its flag to false and add `preview_failed` as `info`.
 
 ## Previews
@@ -45,7 +46,7 @@ The reader keeps no state. It downloads `file.url`, measures the part, and PUTs 
 - **GLB:** one unit is one inch. Sheet lies in the XY plane with thickness along +Z, centered on X and Y, with its bottom at Z = 0. Tube runs along X, centered on all axes. Bent parts have their largest flat face on Z = 0. Leave Z up; the viewer handles it. Don't color it.
 - **DXF GLB:** extrude to 0.125 in and report that in `nominalThicknessIn`. The viewer stretches Z to the chosen thickness.
 - Write previews to the signed URLs rather than returning them inline: the reader needs no storage credentials, and large previews stay clear of the hosting provider's response limit.
-- **SVG:** the flat outline in inches through `viewBox`, no width or height, strokes only, `stroke="currentColor"` and `vector-effect="non-scaling-stroke"`. Bend lines get `class="bend"`. No scripts, styles, text from the file or external references. For a bent part, draw the flat pattern. For tube, skip it and set the flag to false.
+- **SVG:** the flat outline in inches through `viewBox`, no width or height, strokes only, `stroke="currentColor"` and `vector-effect="non-scaling-stroke"`. Bend lines get `class="bend"`. No scripts, styles, text from the file or external references. For a bent part, draw the flat pattern. For tube, skip it and set the flag to false. Repeat the `viewBox` in `previews.svgViewBox` and give each bend's `line` in the same coordinates, so the store can number the bends.
 
 ## Changing it
 
