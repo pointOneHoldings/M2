@@ -7,7 +7,9 @@ import { AddressLines, Shipments } from "@/features/orders/order-parts";
 import { ShipmentForm } from "@/features/orders/shipment-form";
 import { shipJob } from "@/features/orders/shop-actions";
 import { shippingName } from "@/features/orders/status";
+import { BendDrawing } from "@/features/parts/bend-drawing";
 import { formatDate, formatSize } from "@/lib/format";
+import { storage } from "@/server/storage";
 
 export const metadata: Metadata = {
   title: "Job sheet",
@@ -76,7 +78,17 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
   );
 }
 
-function JobItem({
+/** The shop needs the rest of the sheet even when a drawing can't be fetched. */
+async function drawingLink(key: string) {
+  try {
+    return await storage().signDownload({ key });
+  } catch (error) {
+    console.error("Could not link to a drawing", key, error);
+    return null;
+  }
+}
+
+async function JobItem({
   item,
   number,
   fileUrl,
@@ -85,7 +97,9 @@ function JobItem({
   number: number;
   fileUrl: string;
 }) {
-  const { analysis, configuration } = item;
+  const { analysis, configuration, drawingKey } = item;
+  const isBent = analysis !== null && analysis.bends.length > 0;
+  const drawingUrl = isBent && drawingKey ? await drawingLink(drawingKey) : null;
   const chosenBends = configuration.process === "sheet" ? configuration.bends : null;
   const facts = [
     ["Quantity", item.quantity.toLocaleString("en-US")],
@@ -119,7 +133,12 @@ function JobItem({
           </div>
         ))}
       </dl>
-      {analysis && analysis.bends.length > 0 && (
+      {drawingUrl && (
+        <div className="mt-4 h-72 max-w-xl rounded-md border border-line print:break-inside-avoid">
+          <BendDrawing url={drawingUrl} name={item.partName} analysis={analysis!} />
+        </div>
+      )}
+      {isBent && (
         <table className="mt-4 w-full text-left text-sm tabular-nums">
           <caption className="mb-1 text-left font-medium">Bends, measured from flat</caption>
           <thead className="text-muted">

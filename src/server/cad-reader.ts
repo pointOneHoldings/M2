@@ -64,15 +64,17 @@ function forCustomer(response: CadResponse): CadResponse {
   if (response.status === "ok" || response.error.code.startsWith("file_")) return response;
   const { code, message, retryable } = response.error;
   console.error("CAD reader error", code, message);
-  // A wrong secret or a broken link is ours to fix, so the customer's file isn't written off.
-  const ours = code === "unauthorized" || code === "download_failed";
+  // A wrong secret, request or link is ours to fix, so the customer's file isn't written off.
+  const ours = code === "unauthorized" || code === "invalid_request" || code === "download_failed";
   return failure(code, ours || retryable);
 }
 
 function failure(code: CadErrorCode, retryable = true): CadResponse {
   const what =
     code === "timeout"
-      ? "This file took too long to measure."
+      ? retryable // Perhaps only because we were busy, so the file isn't blamed.
+        ? "Measuring is taking longer than usual."
+        : "This file took too long to measure."
       : retryable
         ? "Our file reader isn't available right now."
         : "We couldn't measure this file.";

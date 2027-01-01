@@ -51,7 +51,7 @@ All the types are in `src/contracts/pricing.ts`.
 
 ## What features give each other
 
-A feature exports what others may use from `src/features/<name>/index.ts`, and its server actions from `actions.ts`. Other code imports nothing else. The code there is the agreement, so the type checker catches a mismatch.
+A feature exports what others may use from `src/features/<name>/index.ts`, and its server actions from `actions.ts`. In the browser, features may also use the files that `parts/index.ts` names, and `custom-quotes/request-action.ts`. Features import nothing else from each other; pages in `src/app` put a feature's own pieces together. The code there is the agreement, so the type checker catches a mismatch.
 
 | Feature         | Gives                                                                                                                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

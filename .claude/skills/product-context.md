@@ -9,12 +9,10 @@ An online store for custom metal parts: upload a CAD file, see an instant
 price, order. A reader measures the file for laser cutting and the store prices
 it. Parts it can't price go to a custom quote.
 
-- **Built (2026-12-28):** the CAD reader contract, database tables, file storage,
-  accounts, a bare admin page and a placeholder home page. See
-  `docs/architecture.md`.
-- **No screens yet:** upload, configurator, 3D viewer, custom quotes, shop
-  settings, cart, checkout, orders. The pricing engine and the reader itself are
-  not built either; without a reader the store uses sample measurements.
+- **Built (2026-12-28), in open pull requests:** upload, parts library,
+  configurator with 3D and 2D views, instant prices, custom quotes, the admin's
+  rates, cart, checkout, orders, the shop's job sheet and the CAD reader. See
+  `docs/architecture.md`. Without a reader the store uses sample measurements.
 - **Files in:** DXF and STEP. **Parts:** flat, bent, tube (round, square,
   rectangular), or unsupported.
 
