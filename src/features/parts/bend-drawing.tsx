@@ -31,7 +31,7 @@ function BendNumbers({ analysis }: { analysis: PartAnalysis }) {
     <svg viewBox={box.join(" ")} className="absolute inset-0 size-full p-8" aria-hidden>
       {labels.map(({ x, y, number, radius }) => (
         <g key={number} transform={`translate(${x} ${y})`}>
-          <circle r={radius} className="fill-accent" />
+          <circle r={radius} className="fill-primary" />
           <text
             textAnchor="middle"
             dominantBaseline="central"

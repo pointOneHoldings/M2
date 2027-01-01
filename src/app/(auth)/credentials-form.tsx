@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, ErrorText, Field } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { TextField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 function messageFor(error: { code?: string; status: number; message?: string }) {
@@ -62,9 +64,11 @@ export function CredentialsForm({
         {creating ? "Create an account" : "Sign in"}
       </h1>
       {notice && <p role="status">{notice}</p>}
-      {creating && <Field label="Name" name="name" autoComplete="name" required maxLength={100} />}
-      <Field label="Email" name="email" type="email" autoComplete="email" required />
-      <Field
+      {creating && (
+        <TextField label="Name" name="name" autoComplete="name" required maxLength={100} />
+      )}
+      <TextField label="Email" name="email" type="email" autoComplete="email" required />
+      <TextField
         label="Password"
         name="password"
         type="password"
@@ -77,11 +81,14 @@ export function CredentialsForm({
         {creating ? "Create account" : "Sign in"}
       </Button>
       <div className="flex justify-between text-sm">
-        <Link href={`/${other}?next=${encodeURIComponent(next)}`} className="text-accent underline">
+        <Link
+          href={`/${other}?next=${encodeURIComponent(next)}`}
+          className="text-primary underline underline-offset-4"
+        >
           {creating ? "I have an account" : "Create an account"}
         </Link>
         {!creating && (
-          <Link href="/forgot-password" className="text-accent underline">
+          <Link href="/forgot-password" className="text-primary underline underline-offset-4">
             Forgot password?
           </Link>
         )}

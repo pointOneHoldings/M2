@@ -36,7 +36,7 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
 
   const heading = (
     <div>
-      <Link href="/parts" className="text-sm text-accent underline">
+      <Link href="/parts" className="text-sm text-primary underline underline-offset-4">
         Your parts
       </Link>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight break-words">{part.name}</h1>

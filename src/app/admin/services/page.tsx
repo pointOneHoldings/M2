@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { buttonClass, Card } from "@/components/ui";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Item, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { listServices } from "@/features/admin/catalog/store";
-import { Badge, PageTitle } from "@/features/admin/fields";
+import { PageTitle } from "@/features/admin/fields";
 import { requireAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Services" };
@@ -13,28 +16,25 @@ export default async function ServicesPage() {
   return (
     <>
       <PageTitle title="Services and finishes">
-        <Link href="/admin/services/new" className={buttonClass()}>
-          Add service
-        </Link>
+        <Button render={<Link href="/admin/services/new" />}>Add service</Button>
       </PageTitle>
-      {services.length === 0 && <Card>There are no services yet.</Card>}
-      <ul className="space-y-3">
+      {services.length === 0 && (
+        <Card>
+          <CardContent>There are no services yet.</CardContent>
+        </Card>
+      )}
+      <ItemGroup>
         {services.map((service) => (
           <li key={service.id}>
-            <Link
-              href={`/admin/services/${service.id}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-6 py-4 hover:border-muted"
-            >
-              <span className="flex-1 font-medium">{service.name}</span>
-              <span className="text-sm text-muted">
-                {service.kind === "finish" ? "Finish" : "Service"}
-              </span>
-              {service.active && !service.hasRate && <Badge>No rate yet</Badge>}
-              {!service.active && <Badge>Hidden</Badge>}
-            </Link>
+            <Item className="px-6" render={<Link href={`/admin/services/${service.id}`} />}>
+              <ItemTitle>{service.name}</ItemTitle>
+              <ItemDescription>{service.kind === "finish" ? "Finish" : "Service"}</ItemDescription>
+              {service.active && !service.hasRate && <Badge variant="outline">No rate yet</Badge>}
+              {!service.active && <Badge variant="outline">Hidden</Badge>}
+            </Item>
           </li>
         ))}
-      </ul>
+      </ItemGroup>
     </>
   );
 }

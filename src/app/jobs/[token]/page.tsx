@@ -1,7 +1,16 @@
 /** What the shop opens from its email. No account, no prices and no store navigation needed. */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Card } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { getCancelledJob, getJob, type Job } from "@/features/orders/jobs";
 import { AddressLines, Shipments } from "@/features/orders/order-parts";
 import { ShipmentForm } from "@/features/orders/shipment-form";
@@ -43,7 +52,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
           {job.estimatedShipDate && (
             <p className="mt-1">Ship by {formatDate(job.estimatedShipDate)}</p>
           )}
-          <p className="mt-1 text-muted">
+          <p className="mt-1 text-muted-foreground">
             Ship in plain packaging, with no prices or invoice in the box.
           </p>
         </div>
@@ -65,13 +74,17 @@ export default async function JobPage({ params }: PageProps<"/jobs/[token]">) {
       ))}
       {(job.status === "in_production" || job.status === "shipped") && (
         <Card className="max-w-sm">
-          <h2 className="mb-3 font-semibold">Tracking</h2>
-          {job.shipments.length > 0 && (
-            <div className="mb-4">
-              <Shipments shipments={job.shipments} />
-            </div>
-          )}
-          <ShipmentForm another={job.shipments.length > 0} submit={shipJob.bind(null, token)} />
+          <CardHeader>
+            <CardTitle>Tracking</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {job.shipments.length > 0 && (
+              <div className="mb-4">
+                <Shipments shipments={job.shipments} />
+              </div>
+            )}
+            <ShipmentForm another={job.shipments.length > 0} submit={shipJob.bind(null, token)} />
+          </CardContent>
         </Card>
       )}
     </div>
@@ -117,59 +130,66 @@ async function JobItem({
   ];
   return (
     <Card>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold wrap-anywhere">
-          {number}. {item.partName}
-        </h2>
-        <a href={fileUrl} className="text-sm wrap-anywhere text-accent underline">
-          Download {item.fileName}
-        </a>
-      </div>
-      <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
-        {facts.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="text-muted">{name}</dt>
-            <dd className="wrap-anywhere whitespace-pre-line">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {drawingUrl && (
-        <div className="mt-4 h-72 max-w-xl rounded-md border border-line print:break-inside-avoid">
-          <BendDrawing url={drawingUrl} name={item.partName} analysis={analysis!} />
+      <CardContent>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold wrap-anywhere">
+            {number}. {item.partName}
+          </h2>
+          <a
+            href={fileUrl}
+            className="text-sm wrap-anywhere text-primary underline underline-offset-4"
+          >
+            Download {item.fileName}
+          </a>
         </div>
-      )}
-      {isBent && (
-        <table className="mt-4 w-full text-left text-sm tabular-nums">
-          <caption className="mb-1 text-left font-medium">Bends, measured from flat</caption>
-          <thead className="text-muted">
-            <tr>
-              {["Bend", "Angle", "Direction", "Inside radius", "Length"].map((heading) => (
-                <th key={heading} className="font-normal">
-                  {heading}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {analysis.bends.map((bend, index) => {
-              const angle = chosenBends?.[index]?.angleDeg ?? bend.angleDeg;
-              return (
-                <tr key={index} className="border-t border-line">
-                  <td className="py-1">{index + 1}</td>
-                  <td>{angle === null ? "See file" : `${angle}°`}</td>
-                  <td>{chosenBends?.[index]?.direction ?? bend.direction ?? "See file"}</td>
-                  <td>
-                    {bend.insideRadiusIn === null
-                      ? "Your standard"
-                      : `${Number(bend.insideRadiusIn.toFixed(3))} in`}
-                  </td>
-                  <td>{Number(bend.lengthIn.toFixed(3))} in</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+        <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
+          {facts.map(([name, value]) => (
+            <div key={name} className="contents">
+              <dt className="text-muted-foreground">{name}</dt>
+              <dd className="wrap-anywhere whitespace-pre-line">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {drawingUrl && (
+          <div className="mt-4 h-72 max-w-xl rounded-md border print:break-inside-avoid">
+            <BendDrawing url={drawingUrl} name={item.partName} analysis={analysis!} />
+          </div>
+        )}
+        {isBent && (
+          <Table className="tabular-nums">
+            <TableCaption>Bends, measured from flat</TableCaption>
+            <TableHeader className="text-muted-foreground">
+              <tr>
+                {["Bend", "Angle", "Direction", "Inside radius", "Length"].map((heading) => (
+                  <TableHead key={heading} className="font-normal">
+                    {heading}
+                  </TableHead>
+                ))}
+              </tr>
+            </TableHeader>
+            <TableBody>
+              {analysis.bends.map((bend, index) => {
+                const angle = chosenBends?.[index]?.angleDeg ?? bend.angleDeg;
+                return (
+                  <TableRow key={index}>
+                    <TableCell>{index + 1}</TableCell>
+                    <TableCell>{angle === null ? "See file" : `${angle}°`}</TableCell>
+                    <TableCell>
+                      {chosenBends?.[index]?.direction ?? bend.direction ?? "See file"}
+                    </TableCell>
+                    <TableCell>
+                      {bend.insideRadiusIn === null
+                        ? "Your standard"
+                        : `${Number(bend.insideRadiusIn.toFixed(3))} in`}
+                    </TableCell>
+                    <TableCell>{Number(bend.lengthIn.toFixed(3))} in</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
     </Card>
   );
 }

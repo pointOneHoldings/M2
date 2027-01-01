@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
-import { buttonClass, Card } from "@/components/ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { LibraryPart } from "@/features/parts/library-part";
 import { listParts, PARTS_PER_PAGE } from "@/features/parts/queries";
 import { getCurrentUser } from "@/server/session";
@@ -27,14 +29,12 @@ export default async function PartsPage({ searchParams }: PageProps<"/parts">) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Your parts</h1>
-        <Link href="/" className={buttonClass()}>
-          Upload parts
-        </Link>
+        <Button render={<Link href="/" />}>Upload parts</Button>
       </div>
       {user?.isGuest && total > 0 && (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           These are saved in this browser only.{" "}
-          <Link href="/sign-up?next=/parts" className="text-accent underline">
+          <Link href="/sign-up?next=/parts" className="text-primary underline underline-offset-4">
             Create an account
           </Link>{" "}
           to keep them.
@@ -42,18 +42,18 @@ export default async function PartsPage({ searchParams }: PageProps<"/parts">) {
       )}
       {(total > 0 || q) && (
         <form className="flex gap-2">
-          <input
+          <Input
             type="search"
             name="q"
             aria-label="Search your parts"
             placeholder="Search by name"
             defaultValue={q}
             maxLength={100}
-            className="h-11 w-full max-w-sm rounded-md border border-line bg-surface px-3"
+            className="max-w-sm"
           />
-          <button type="submit" className={buttonClass("secondary")}>
+          <Button type="submit" variant="outline">
             Search
-          </button>
+          </Button>
         </form>
       )}
       {parts.length > 0 ? (
@@ -65,26 +65,28 @@ export default async function PartsPage({ searchParams }: PageProps<"/parts">) {
           ))}
         </ul>
       ) : (
-        <Card className="text-center text-muted">
-          {q
-            ? `No parts match “${q}”.`
-            : page > 1
-              ? "There's nothing on this page."
-              : "Nothing here yet. Upload a part to see its price."}
+        <Card className="text-center text-muted-foreground">
+          <CardContent>
+            {q
+              ? `No parts match “${q}”.`
+              : page > 1
+                ? "There's nothing on this page."
+                : "Nothing here yet. Upload a part to see its price."}
+          </CardContent>
         </Card>
       )}
       {pages > 1 && (
         <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
           {page > 1 && (
-            <Link href={pageLink(page - 1)} className="text-accent underline">
+            <Link href={pageLink(page - 1)} className="text-primary underline underline-offset-4">
               Newer
             </Link>
           )}
-          <span className="text-muted">
+          <span className="text-muted-foreground">
             Page {page} of {pages}
           </span>
           {page < pages && (
-            <Link href={pageLink(page + 1)} className="text-accent underline">
+            <Link href={pageLink(page + 1)} className="text-primary underline underline-offset-4">
               Older
             </Link>
           )}

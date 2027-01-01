@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 
 export type FormResult = { error: string } | { message: string };
 
@@ -17,7 +18,7 @@ export function ActionForm({
 }: {
   action: (form: FormData) => Promise<FormResult>;
   submitLabel: string;
-  variant?: "primary" | "secondary";
+  variant?: "default" | "outline";
   /** What to ask before sending, for steps that can't be taken back. */
   confirm?: (form: FormData) => string;
   /** For forms that add things, so the next one starts empty. */
@@ -48,7 +49,7 @@ export function ActionForm({
       {children}
       {result && "error" in result && <ErrorText>{result.error}</ErrorText>}
       {result && "message" in result && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-muted-foreground">
           {result.message}
         </p>
       )}

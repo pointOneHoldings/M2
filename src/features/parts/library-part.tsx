@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
-import { ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { messageOf } from "./client";
 import { removePart, renamePart } from "./actions";
 import type { PartView } from "./part";
@@ -28,7 +30,6 @@ function LibraryControls({ part }: { part: PartView }) {
     setMode("view");
     setError(undefined);
   };
-  const link = "text-accent underline disabled:opacity-60";
 
   if (mode === "rename")
     return (
@@ -42,21 +43,21 @@ function LibraryControls({ part }: { part: PartView }) {
           else close();
         }}
       >
-        <input
+        <Input
           name="name"
           aria-label="Part name"
           defaultValue={part.name}
           required
           maxLength={100}
           autoFocus
-          className="h-9 rounded-md border border-line px-2"
+          className="h-9 w-56"
         />
-        <button type="submit" className={link}>
+        <Button type="submit" variant="link" size="inline">
           Save
-        </button>
-        <button type="button" onClick={close} className={link}>
+        </Button>
+        <Button variant="link" size="inline" onClick={close}>
           Cancel
-        </button>
+        </Button>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
     );
@@ -65,17 +66,18 @@ function LibraryControls({ part }: { part: PartView }) {
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span>Remove this part from your library?</span>
-        <button
-          type="button"
+        <Button
+          variant="link"
+          size="inline"
           disabled={pending}
           onClick={() => startTransition(() => removePart(part.id).catch(() => setError(OFFLINE)))}
-          className="text-danger underline disabled:opacity-60"
+          className="text-destructive"
         >
           Remove
-        </button>
-        <button type="button" onClick={close} className={link}>
+        </Button>
+        <Button variant="link" size="inline" onClick={close}>
           Keep
-        </button>
+        </Button>
         {error && <ErrorText>{error}</ErrorText>}
       </div>
     );
@@ -83,13 +85,13 @@ function LibraryControls({ part }: { part: PartView }) {
   return (
     <div className="flex gap-4 text-sm">
       {part.status === "ready" && (
-        <button type="button" onClick={() => setMode("rename")} className={link}>
+        <Button variant="link" size="inline" onClick={() => setMode("rename")}>
           Rename
-        </button>
+        </Button>
       )}
-      <button type="button" onClick={() => setMode("remove")} className={link}>
+      <Button variant="link" size="inline" onClick={() => setMode("remove")}>
         Remove
-      </button>
+      </Button>
     </div>
   );
 }

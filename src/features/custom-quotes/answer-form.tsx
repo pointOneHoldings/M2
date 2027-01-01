@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Field } from "@/components/ui";
+import { TextAreaField, TextField } from "@/components/form-fields";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { ActionForm } from "@/features/admin/action-form";
-import { TextArea } from "@/features/admin/fields";
 import { money } from "@/features/admin/numbers";
 import { sendAnswer, sendDecline } from "./actions";
 
@@ -48,7 +48,7 @@ export function AnswerForm({
       : `Email this price to ${contactEmail}?`;
   }
   const number = (name: keyof AnswerDefaults, label: string, hint?: string) => (
-    <Field
+    <TextField
       label={label}
       name={name}
       required
@@ -62,7 +62,7 @@ export function AnswerForm({
   return (
     <ActionForm action={send} submitLabel="Send price" confirm={confirm}>
       <input type="hidden" name="seen" value={answering} />
-      <TextArea
+      <TextAreaField
         label="What the price includes"
         name="description"
         required
@@ -77,9 +77,9 @@ export function AnswerForm({
         {number("productionDays", "Production days")}
         {number("validDays", "Price valid for (days)")}
       </div>
-      <fieldset className="space-y-5 border-t border-line pt-5">
-        <legend className="sr-only">Shipping</legend>
-        <Field
+      <FieldSet className="space-y-5 border-t pt-5">
+        <FieldLegend className="sr-only">Shipping</FieldLegend>
+        <TextField
           label="Shipping for all of them ($)"
           name="shipping"
           inputMode="decimal"
@@ -93,9 +93,9 @@ export function AnswerForm({
           {number("width", "Width (in)")}
           {number("height", "Height (in)")}
         </div>
-        <p className="text-sm text-muted">Weight and size are for one part, before packing.</p>
-      </fieldset>
-      <TextArea
+        <FieldDescription>Weight and size are for one part, before packing.</FieldDescription>
+      </FieldSet>
+      <TextAreaField
         label="Message to the customer"
         name="reply"
         maxLength={2000}
@@ -113,11 +113,11 @@ export function DeclineForm({ requestId, contactEmail, seen }: Target) {
     <ActionForm
       action={sendDecline.bind(null, requestId)}
       submitLabel="Decline"
-      variant="secondary"
+      variant="outline"
       confirm={() => `Email ${contactEmail} that you can't quote this part?`}
     >
       <input type="hidden" name="seen" value={declining} />
-      <TextArea
+      <TextAreaField
         label="Why you can’t quote it"
         name="reply"
         required

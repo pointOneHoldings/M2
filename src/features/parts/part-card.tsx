@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, buttonClass, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
+import { Item } from "@/components/ui/item";
 import { fetchPart, messageOf, requestAnalysis } from "./client";
 import { fileNotes, formatSize, kindName, type PartView } from "./part";
 import { PartThumbnail } from "./part-thumbnail";
@@ -53,19 +55,20 @@ export function PartCard({
   }
 
   return (
-    <article
+    <Item
+      render={<article />}
       aria-label={part.name}
       aria-busy={analyzing}
-      className="flex flex-wrap items-center gap-x-5 gap-y-4 rounded-lg border border-line bg-surface p-4"
+      className="gap-x-5 gap-y-4 text-base"
     >
       <PartThumbnail part={part} />
       <div className="min-w-48 flex-1 space-y-1.5">
         <h3 className="font-medium break-words">{part.name}</h3>
         {analyzing ? (
-          <p className="text-sm text-muted">Measuring your part…</p>
+          <p className="text-sm text-muted-foreground">Measuring your part…</p>
         ) : part.status === "ready" ? (
           <>
-            <p className="text-sm text-muted">
+            <p className="text-sm text-muted-foreground">
               {kindName(part.analysis)} · {formatSize(part.analysis)}
             </p>
             {fileNotes(part.analysis).map((warning, index) => (
@@ -82,20 +85,18 @@ export function PartCard({
         {children}
       </div>
       {part.status === "ready" && !analyzing && (
-        <Link href={href} className={buttonClass()}>
-          Continue
-        </Link>
+        <Button render={<Link href={href} />}>Continue</Button>
       )}
       {part.status === "failed" && part.error.retryable && !analyzing && (
-        <Button variant="secondary" onClick={tryAgain}>
+        <Button variant="outline" onClick={tryAgain}>
           Try again
         </Button>
       )}
       {part.status === "failed" && !analyzing && pathname !== href && (
-        <Link href={href} className={buttonClass("secondary")}>
+        <Button variant="outline" render={<Link href={href} />}>
           Get a quote
-        </Link>
+        </Button>
       )}
-    </article>
+    </Item>
   );
 }

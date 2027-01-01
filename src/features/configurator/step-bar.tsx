@@ -25,8 +25,8 @@ export function StepBar({
               aria-current={step.id === current ? "step" : undefined}
               disabled={!canOpen(step.id)}
               onClick={() => onOpen(step.id)}
-              className={`w-full border-t-4 pt-2 text-left text-xs font-medium disabled:cursor-not-allowed disabled:text-muted sm:text-sm ${
-                index <= currentIndex ? "border-accent" : "border-line"
+              className={`w-full border-t-4 pt-2 text-left text-xs font-medium disabled:cursor-not-allowed disabled:text-muted-foreground sm:text-sm ${
+                index <= currentIndex ? "border-primary" : ""
               }`}
             >
               {step.name}

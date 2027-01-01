@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 import type { PartConfiguration } from "@/contracts/configuration";
 import { quantitySchema } from "@/contracts/configuration";
 import type { PartOptions } from "@/contracts/pricing";

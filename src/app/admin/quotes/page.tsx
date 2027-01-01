@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Card } from "@/components/ui";
-import { Badge, PageTitle } from "@/features/admin/fields";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Item, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
+import { PageTitle } from "@/features/admin/fields";
 import { day } from "@/features/admin/numbers";
 import {
   listRequests,
@@ -27,7 +29,7 @@ export default async function CustomQuotesPage({ searchParams }: PageProps<"/adm
               key={key}
               href={key === "open" ? "/admin/quotes" : `/admin/quotes?show=${key}`}
               aria-current={key === tab ? "page" : undefined}
-              className="text-muted hover:text-foreground aria-[current]:text-foreground aria-[current]:underline"
+              className="text-muted-foreground hover:text-foreground aria-[current]:text-foreground aria-[current]:underline"
             >
               {label}
             </Link>
@@ -36,27 +38,26 @@ export default async function CustomQuotesPage({ searchParams }: PageProps<"/adm
       </PageTitle>
       {requests.length === 0 && (
         <Card>
-          <p className="text-muted">
-            {tab === "open" ? "Nothing is waiting for a price." : "Nothing here yet."}
-          </p>
+          <CardContent>
+            <p className="text-muted-foreground">
+              {tab === "open" ? "Nothing is waiting for a price." : "Nothing here yet."}
+            </p>
+          </CardContent>
         </Card>
       )}
-      <ul className="space-y-3">
+      <ItemGroup>
         {requests.map((request) => (
           <li key={request.id}>
-            <Link
-              href={`/admin/quotes/${request.id}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-6 py-4 hover:border-muted"
-            >
-              <span className="flex-1 font-medium">{request.partName}</span>
-              <span className="text-sm text-muted">Quantity {request.quantity}</span>
-              <span className="text-sm text-muted">{request.contactName}</span>
-              <span className="text-sm text-muted">{day(request.createdAt)}</span>
-              <Badge>{STATUS_LABELS[request.status]}</Badge>
-            </Link>
+            <Item className="px-6" render={<Link href={`/admin/quotes/${request.id}`} />}>
+              <ItemTitle>{request.partName}</ItemTitle>
+              <ItemDescription>Quantity {request.quantity}</ItemDescription>
+              <ItemDescription>{request.contactName}</ItemDescription>
+              <ItemDescription>{day(request.createdAt)}</ItemDescription>
+              <Badge variant="outline">{STATUS_LABELS[request.status]}</Badge>
+            </Item>
           </li>
         ))}
-      </ul>
+      </ItemGroup>
     </>
   );
 }

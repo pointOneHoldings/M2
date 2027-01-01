@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Field } from "@/components/ui";
+import { CheckboxField, SelectField, TextAreaField, TextField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelectOption } from "@/components/ui/native-select";
 import type { services } from "@/db";
 import { ActionForm } from "../action-form";
-import { Checkbox, Select, TextArea } from "../fields";
 import { saveService } from "./actions";
 
 type Service = typeof services.$inferSelect;
@@ -27,23 +30,23 @@ export function ServiceForm({
       submitLabel={service ? "Save service" : "Add service"}
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Name" name="name" required maxLength={60} defaultValue={service?.name} />
-        <Select label="Shown under" name="kind" defaultValue={service?.kind ?? "finish"}>
-          <option value="service">Services</option>
-          <option value="finish">Finishes</option>
-        </Select>
+        <TextField label="Name" name="name" required maxLength={60} defaultValue={service?.name} />
+        <SelectField label="Shown under" name="kind" defaultValue={service?.kind ?? "finish"}>
+          <NativeSelectOption value="service">Services</NativeSelectOption>
+          <NativeSelectOption value="finish">Finishes</NativeSelectOption>
+        </SelectField>
       </div>
-      <TextArea
+      <TextAreaField
         label="Description"
         name="description"
         maxLength={300}
         defaultValue={service?.description}
       />
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium">Available for</legend>
+      <FieldSet>
+        <FieldLegend className="mb-2">Available for</FieldLegend>
         <div className="flex flex-wrap gap-5">
           {PART_KINDS.map(({ value, label }) => (
-            <Checkbox
+            <CheckboxField
               key={value}
               label={label}
               name="partKinds"
@@ -52,23 +55,27 @@ export function ServiceForm({
             />
           ))}
         </div>
-      </fieldset>
+      </FieldSet>
       {/* Starts again once saved, so that new choices have the ids they were given. */}
       <Choices key={service?.options.map(({ id }) => id).join()} saved={service?.options ?? []} />
-      <Field
+      <TextField
         label="Position in the list"
         name="sortOrder"
         required
         inputMode="numeric"
-        className="mt-1.5 block h-11 w-24 rounded-md border border-line bg-surface px-3 text-base font-normal"
-        defaultValue={service?.sortOrder ?? nextPosition}
+        className="w-24"
+        defaultValue={String(service?.sortOrder ?? nextPosition)}
       />
-      <Checkbox
+      <CheckboxField
         label="Selected before the customer chooses"
         name="preselected"
         defaultChecked={service?.preselected}
       />
-      <Checkbox label="Show in the store" name="active" defaultChecked={service?.active ?? true} />
+      <CheckboxField
+        label="Show in the store"
+        name="active"
+        defaultChecked={service?.active ?? true}
+      />
     </ActionForm>
   );
 }
@@ -78,49 +85,50 @@ function Choices({ saved }: { saved: Service["options"] }) {
     saved.map((option) => ({ ...option, key: option.id })),
   );
   return (
-    <fieldset>
-      <legend className="text-sm font-medium">Choices</legend>
-      <p className="mt-1 text-sm text-muted">
+    <FieldSet>
+      <FieldLegend>Choices</FieldLegend>
+      <FieldDescription className="mt-1">
         Such as colors. The customer has to pick one. Leave empty if there is nothing to choose.
-      </p>
+      </FieldDescription>
       <ul className="mt-3 space-y-2">
         {options.map((option, index) => (
           <li key={option.key} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="optionId" value={option.id} />
-            <input
+            <Input
               name="optionName"
               aria-label={`Choice ${index + 1}: name`}
               placeholder="Matte black"
               required
               maxLength={60}
               defaultValue={option.name}
-              className="h-11 flex-1 rounded-md border border-line bg-surface px-3"
+              className="w-auto flex-1"
             />
-            <input
+            <Input
               name="optionHex"
               aria-label={`Choice ${index + 1}: color code`}
               placeholder="#1c1c1c"
               defaultValue={option.hex}
-              className="h-11 w-28 rounded-md border border-line bg-surface px-3"
+              className="w-28"
             />
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               aria-label={`Remove choice ${index + 1}`}
               onClick={() => setOptions(options.filter(({ key }) => key !== option.key))}
-              className="h-11 px-2 text-sm text-muted underline hover:text-danger"
+              className="text-muted-foreground hover:text-destructive"
             >
               Remove
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       <Button
-        variant="secondary"
+        variant="outline"
         className="mt-3"
         onClick={() => setOptions([...options, { id: "", name: "", key: crypto.randomUUID() }])}
       >
         Add choice
       </Button>
-    </fieldset>
+    </FieldSet>
   );
 }

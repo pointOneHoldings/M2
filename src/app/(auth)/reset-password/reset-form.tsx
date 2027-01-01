@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, ErrorText, Field } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { TextField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 export function ResetForm({ token }: { token: string }) {
@@ -24,7 +26,7 @@ export function ResetForm({ token }: { token: string }) {
   return (
     <form onSubmit={submit} className="space-y-5">
       <h1 className="text-2xl font-semibold tracking-tight">Choose a new password</h1>
-      <Field
+      <TextField
         label="New password"
         name="password"
         type="password"

@@ -11,7 +11,7 @@ export default async function ResetPasswordPage({ searchParams }: PageProps<"/re
     <>
       <h1 className="text-2xl font-semibold tracking-tight">This link has expired</h1>
       <p className="mt-3">
-        <Link href="/forgot-password" className="text-accent underline">
+        <Link href="/forgot-password" className="text-primary underline underline-offset-4">
           Send a new link
         </Link>
       </p>

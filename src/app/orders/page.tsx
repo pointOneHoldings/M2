@@ -20,9 +20,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
       {!empty ? (
         <OrdersTable page={page} basePath="/orders" />
       ) : (
-        <p className="text-muted">
+        <p className="text-muted-foreground">
           You haven&apos;t ordered anything yet.{" "}
-          <Link href="/" className="text-accent underline">
+          <Link href="/" className="text-primary underline underline-offset-4">
             Upload a part
           </Link>
         </p>

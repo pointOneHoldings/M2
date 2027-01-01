@@ -1,7 +1,6 @@
-import { Field } from "@/components/ui";
+import { CheckboxField, TextAreaField, TextField } from "@/components/form-fields";
 import type { materials } from "@/db";
 import { ActionForm } from "../action-form";
-import { Checkbox, TextArea } from "../fields";
 import { show } from "../numbers";
 import { saveMaterial } from "./actions";
 
@@ -20,9 +19,15 @@ export function MaterialForm({
       submitLabel={material ? "Save material" : "Add material"}
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Name" name="name" required maxLength={60} defaultValue={material?.name} />
-        <Field label="Grade" name="grade" required maxLength={60} defaultValue={material?.grade} />
-        <Field
+        <TextField label="Name" name="name" required maxLength={60} defaultValue={material?.name} />
+        <TextField
+          label="Grade"
+          name="grade"
+          required
+          maxLength={60}
+          defaultValue={material?.grade}
+        />
+        <TextField
           label="Category"
           name="category"
           required
@@ -36,7 +41,7 @@ export function MaterialForm({
             <option key={category} value={category} />
           ))}
         </datalist>
-        <Field
+        <TextField
           label="Density (lb per cubic inch)"
           name="densityLbPerCuIn"
           required
@@ -45,21 +50,25 @@ export function MaterialForm({
           defaultValue={show(material?.densityLbPerCuIn ?? null)}
         />
       </div>
-      <TextArea
+      <TextAreaField
         label="Description"
         name="description"
         maxLength={300}
         defaultValue={material?.description}
       />
-      <Field
+      <TextField
         label="Position in the list"
         name="sortOrder"
         required
         inputMode="numeric"
-        className="mt-1.5 block h-11 w-24 rounded-md border border-line bg-surface px-3 text-base font-normal"
-        defaultValue={material?.sortOrder ?? nextPosition}
+        className="w-24"
+        defaultValue={String(material?.sortOrder ?? nextPosition)}
       />
-      <Checkbox label="Show in the store" name="active" defaultChecked={material?.active ?? true} />
+      <CheckboxField
+        label="Show in the store"
+        name="active"
+        defaultChecked={material?.active ?? true}
+      />
     </ActionForm>
   );
 }

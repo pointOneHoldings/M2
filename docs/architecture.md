@@ -12,6 +12,7 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 | `src/db`               | Tables and starter data                                                                                                     |
 | `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                                   |
 | `src/components`       | Interface pieces used by more than one feature                                                                              |
+| `src/components/ui`    | shadcn/ui components on the Vercel UI SDK (`@ui-sdk/react`). Build new screens from these and `form-fields.tsx`             |
 | `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                                               |
 | `cad`                  | The Python CAD reader                                                                                                       |
 

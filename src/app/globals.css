@@ -1,32 +1,62 @@
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 
+/* shadcn/ui's color names. Each has a matching -foreground for what sits on it. */
 :root {
+  --radius: 0.5rem;
   --background: #f6f7f8;
-  --surface: #ffffff;
   --foreground: #14181c;
-  --muted: #5a646e;
-  --line: #d9dee3;
-  --accent: #1d5fd1;
-  --accent-strong: #174ca8;
-  --danger: #b42318;
+  --card: #ffffff;
+  --card-foreground: #14181c;
+  --popover: #ffffff;
+  --popover-foreground: #14181c;
+  --primary: #1d5fd1;
+  --primary-foreground: #ffffff;
+  --secondary: #eceff2;
+  --secondary-foreground: #14181c;
+  --muted: #f0f2f4;
+  --muted-foreground: #5a646e;
+  --accent: #f0f2f4;
+  --accent-foreground: #14181c;
+  --destructive: #b42318;
+  --border: #d9dee3;
+  --input: #d9dee3;
+  --ring: #1d5fd1;
 }
 
 @theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
-  --color-surface: var(--surface);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
-  --color-line: var(--line);
+  --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-strong: var(--accent-strong);
-  --color-danger: var(--danger);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @layer base {
+  * {
+    @apply border-border;
+  }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 }

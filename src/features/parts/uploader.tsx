@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
+import { Item } from "@/components/ui/item";
+import { Progress } from "@/components/ui/progress";
 import { startParts } from "./actions";
 import { messageOf, putFile, requestAnalysis } from "./client";
 import { MAX_FILES_AT_ONCE, type PartView } from "./part";
@@ -128,11 +131,11 @@ export function Uploader() {
           add(event.dataTransfer.files);
         }}
         className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-12 text-center transition-colors ${
-          dragging ? "border-accent bg-accent/5" : "border-line bg-surface"
+          dragging ? "border-primary bg-primary/5" : "bg-card"
         }`}
       >
         <p className="text-lg font-medium">Drop your part files here</p>
-        <p className="mt-1 mb-5 text-sm text-muted">
+        <p className="mt-1 mb-5 text-sm text-muted-foreground">
           STEP or DXF, up to {MAX_FILES_AT_ONCE} files of 50 MB each. One part per file.
         </p>
         <Button onClick={() => input.current?.click()}>Choose files</Button>
@@ -151,7 +154,7 @@ export function Uploader() {
         />
       </div>
       {notice && (
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-muted-foreground">
           {notice}
         </p>
       )}
@@ -169,9 +172,9 @@ export function Uploader() {
         </ul>
       )}
       {uploads.some((upload) => upload.state === "done") && (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           We keep these in{" "}
-          <Link href="/parts" className="text-accent underline">
+          <Link href="/parts" className="text-primary underline underline-offset-4">
             your parts
           </Link>
           .
@@ -220,26 +223,22 @@ function UploadRow({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface p-4">
+    <Item className="gap-4 text-base">
       <div className="min-w-48 flex-1 space-y-2">
         <p className="font-medium break-words">{upload.file.name}</p>
         {upload.state === "failed" ? (
           <ErrorText>{upload.message}</ErrorText>
         ) : upload.state === "measuring" ? (
-          <p className="text-sm text-muted">Measuring your part…</p>
+          <p className="text-sm text-muted-foreground">Measuring your part…</p>
         ) : (
-          <progress
-            value={upload.progress}
-            aria-label={`Uploading ${upload.file.name}`}
-            className="block h-1.5 w-full overflow-hidden rounded-full accent-accent"
-          />
+          <Progress max={1} value={upload.progress} aria-label={`Uploading ${upload.file.name}`} />
         )}
       </div>
       {upload.state === "failed" && upload.canRetry && (
-        <Button variant="secondary" onClick={onRetry}>
+        <Button variant="outline" onClick={onRetry}>
           Try again
         </Button>
       )}
-    </div>
+    </Item>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminControls } from "@/features/orders/admin-controls";
 import { OrderItems, OrderSummaryCard, Shipments } from "@/features/orders/order-parts";
 import { getOrderForAdmin } from "@/features/orders/queries";
@@ -21,17 +21,20 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
   return (
     <div className="space-y-8">
       <header>
-        <Link href="/admin/orders" className="text-sm text-accent underline">
+        <Link href="/admin/orders" className="text-sm text-primary underline underline-offset-4">
           All orders
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Order {order.number}</h1>
-        <p className="mt-1 wrap-anywhere text-muted">
+        <p className="mt-1 wrap-anywhere text-muted-foreground">
           {STATUS_LABELS[order.status]}
           {order.estimatedShipDate &&
             order.status !== "refunded" &&
             ` · due to ship ${formatDate(order.estimatedShipDate)}`}{" "}
           ·{" "}
-          <a href={`mailto:${order.contactEmail}`} className="text-accent underline">
+          <a
+            href={`mailto:${order.contactEmail}`}
+            className="text-primary underline underline-offset-4"
+          >
             {order.contactEmail}
           </a>
         </p>
@@ -40,75 +43,104 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
         <div className="space-y-8">
           {emails.length > 0 && (
             <Card>
-              <h2 className="mb-2 font-semibold">Emails</h2>
-              <ul className="space-y-1 text-sm">
-                {emails.map((email) => (
-                  <li key={email.id}>
-                    {email.subject}, to {email.to}:{" "}
-                    {email.sentAt ? (
-                      <span className="text-muted">sent {formatDate(email.sentAt)}</span>
-                    ) : (
-                      <span className="text-danger">
-                        not sent{email.error && `. ${email.error}`}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {emails.some((email) => !email.sentAt) && <SendEmailsAgain orderId={order.id} />}
+              <CardHeader>
+                <CardTitle>Emails</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1 text-sm">
+                  {emails.map((email) => (
+                    <li key={email.id}>
+                      {email.subject}, to {email.to}:{" "}
+                      {email.sentAt ? (
+                        <span className="text-muted-foreground">
+                          sent {formatDate(email.sentAt)}
+                        </span>
+                      ) : (
+                        <span className="text-destructive">
+                          not sent{email.error && `. ${email.error}`}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {emails.some((email) => !email.sentAt) && <SendEmailsAgain orderId={order.id} />}
+              </CardContent>
             </Card>
           )}
           {jobOpen && (
             <Card>
-              <h2 className="mb-2 font-semibold">Shop job</h2>
-              <Link href={`/jobs/${order.jobToken}`} className="text-sm text-accent underline">
-                Open the job sheet
-              </Link>
+              <CardHeader>
+                <CardTitle>Shop job</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Link
+                  href={`/jobs/${order.jobToken}`}
+                  className="text-sm text-primary underline underline-offset-4"
+                >
+                  Open the job sheet
+                </Link>
+              </CardContent>
             </Card>
           )}
           {shipments.length > 0 && (
             <Card>
-              <h2 className="mb-2 font-semibold">Tracking</h2>
-              <Shipments
-                shipments={shipments}
-                after={
-                  order.status === "shipped"
-                    ? (id) => <RemoveShipment orderId={order.id} shipmentId={id} />
-                    : undefined
-                }
-              />
+              <CardHeader>
+                <CardTitle>Tracking</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Shipments
+                  shipments={shipments}
+                  after={
+                    order.status === "shipped"
+                      ? (id) => <RemoveShipment orderId={order.id} shipmentId={id} />
+                      : undefined
+                  }
+                />
+              </CardContent>
             </Card>
           )}
           <Card>
-            <h2 className="mb-4 font-semibold">Parts</h2>
-            <OrderItems items={items} />
+            <CardHeader>
+              <CardTitle>Parts</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <OrderItems items={items} />
+            </CardContent>
           </Card>
           <Card>
-            <h2 className="mb-3 font-semibold">History</h2>
-            <ol className="space-y-2 text-sm">
-              {events.map((event) => (
-                <li key={event.id} className="flex gap-4">
-                  <time className="w-24 shrink-0 text-muted">{formatDate(event.createdAt)}</time>
-                  <span>
-                    {event.message}
-                    {!event.visibleToCustomer && (
-                      <span className="text-muted"> (only you see this)</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <CardHeader>
+              <CardTitle>History</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ol className="space-y-2 text-sm">
+                {events.map((event) => (
+                  <li key={event.id} className="flex gap-4">
+                    <time className="w-24 shrink-0 text-muted-foreground">
+                      {formatDate(event.createdAt)}
+                    </time>
+                    <span>
+                      {event.message}
+                      {!event.visibleToCustomer && (
+                        <span className="text-muted-foreground"> (only you see this)</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </CardContent>
           </Card>
         </div>
         {/* On a phone, what to do next comes before the long lists. */}
         <div className="order-first space-y-6 lg:order-none">
-          <Card className="has-[>div:empty]:hidden">
-            <AdminControls
-              orderId={order.id}
-              status={order.status}
-              jobSent={jobSent}
-              hasJobAddress={Boolean(env().SHOP_EMAIL)}
-            />
+          <Card className="has-[[data-slot=card-content]>div:empty]:hidden">
+            <CardContent>
+              <AdminControls
+                orderId={order.id}
+                status={order.status}
+                jobSent={jobSent}
+                hasJobAddress={Boolean(env().SHOP_EMAIL)}
+              />
+            </CardContent>
           </Card>
           <OrderSummaryCard order={order} />
         </div>

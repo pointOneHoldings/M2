@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card } from "@/components/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderItems, OrderSummaryCard, Shipments } from "@/features/orders/order-parts";
 import { getOrder } from "@/features/orders/queries";
 import { ReorderButton } from "@/features/orders/reorder-button";
@@ -30,7 +30,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     <div className="space-y-8">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Order {order.number}</h1>
-        <p className="mt-1 text-muted">
+        <p className="mt-1 text-muted-foreground">
           {STATUS_LABELS[status]}
           {waiting && estimatedShipDate && `. Expected to ship by ${formatDate(estimatedShipDate)}`}
         </p>
@@ -38,14 +38,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
       {status === "pending_payment" && (
         <Card>
-          <p>
-            We haven&apos;t received a payment for this order. If you just paid, refresh this page
-            in a minute. Otherwise,{" "}
-            <Link href="/cart" className="text-accent underline">
-              go back to your cart
-            </Link>{" "}
-            to check out.
-          </p>
+          <CardContent>
+            <p>
+              We haven&apos;t received a payment for this order. If you just paid, refresh this page
+              in a minute. Otherwise,{" "}
+              <Link href="/cart" className="text-primary underline underline-offset-4">
+                go back to your cart
+              </Link>{" "}
+              to check out.
+            </p>
+          </CardContent>
         </Card>
       )}
       {status !== "pending_payment" && !stopped && (
@@ -57,7 +59,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               <li
                 key={stage}
                 aria-current={index === stageOf(status) ? "step" : undefined}
-                className={`border-t-4 pt-2 ${reached ? "border-accent font-medium" : "border-line text-muted"}`}
+                className={`border-t-4 pt-2 ${reached ? "border-primary font-medium" : "text-muted-foreground"}`}
               >
                 {STATUS_LABELS[label]}
               </li>
@@ -70,37 +72,51 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         <div className="space-y-8">
           {shipments.length > 0 && (
             <Card>
-              <h2 className="mb-2 font-semibold">Tracking</h2>
-              <Shipments shipments={shipments} />
+              <CardHeader>
+                <CardTitle>Tracking</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Shipments shipments={shipments} />
+              </CardContent>
             </Card>
           )}
           <Card>
-            <h2 className="mb-4 font-semibold">Parts</h2>
-            <OrderItems items={items} />
+            <CardHeader>
+              <CardTitle>Parts</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <OrderItems items={items} />
+            </CardContent>
           </Card>
           {events.length > 0 && (
             <Card>
-              <h2 className="mb-3 font-semibold">Updates</h2>
-              <ol className="space-y-2 text-sm">
-                {events.map((event) => (
-                  <li key={event.id} className="flex gap-4">
-                    <time className="w-24 shrink-0 text-muted">{formatDate(event.createdAt)}</time>
-                    {event.message}
-                  </li>
-                ))}
-              </ol>
+              <CardHeader>
+                <CardTitle>Updates</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ol className="space-y-2 text-sm">
+                  {events.map((event) => (
+                    <li key={event.id} className="flex gap-4">
+                      <time className="w-24 shrink-0 text-muted-foreground">
+                        {formatDate(event.createdAt)}
+                      </time>
+                      {event.message}
+                    </li>
+                  ))}
+                </ol>
+              </CardContent>
             </Card>
           )}
         </div>
         <div className="space-y-6">
           <OrderSummaryCard order={order} />
           {isOwner && status !== "pending_payment" && <ReorderButton orderId={order.id} />}
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted-foreground">
             {!stopped && `We email updates and a link to this page to ${order.contactEmail}. `}
             To change or cancel an order, write to{" "}
             <a
               href={`mailto:${env().SUPPORT_EMAIL}?subject=Order%20${order.number}`}
-              className="text-accent underline"
+              className="text-primary underline underline-offset-4"
             >
               {env().SUPPORT_EMAIL}
             </a>{" "}

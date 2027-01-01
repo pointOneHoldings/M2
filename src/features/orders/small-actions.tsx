@@ -1,8 +1,8 @@
 /** Admin actions that sit next to what they change. */
 "use client";
-
 import { useState, useTransition } from "react";
-import { ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 import type { ActionResult } from "./action-result";
 import { sendEmailsAgain, undoShipment } from "./admin-actions";
 
@@ -11,14 +11,14 @@ function LinkAction({ label, action }: { label: string; action: () => Promise<Ac
   const [error, setError] = useState<ActionResult>(null);
   return (
     <>
-      <button
-        type="button"
-        className="text-accent underline"
+      <Button
+        variant="link"
+        size="inline"
         disabled={pending}
         onClick={() => startTransition(async () => setError(await action()))}
       >
         {label}
-      </button>
+      </Button>
       {error && <ErrorText>{error}</ErrorText>}
     </>
   );

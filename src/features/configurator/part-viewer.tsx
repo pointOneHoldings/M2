@@ -1,5 +1,8 @@
 "use client";
 
+import { Alert } from "@/components/ui/alert";
+import { Card } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import dynamic from "next/dynamic";
 import { Component, useState, type ReactNode } from "react";
 import { BendDrawing, hasBendLines } from "@/features/parts/bend-drawing";
@@ -41,8 +44,8 @@ export function PartViewer({
   const drawnFlat = analysis.kind === "bent" && nominal !== null;
 
   return (
-    <figure className="overflow-hidden rounded-lg border border-line bg-surface">
-      <div className="relative h-72 bg-linear-to-b from-white to-background sm:h-96">
+    <Card render={<figure />} className="gap-0 overflow-hidden py-0">
+      <div className="relative h-72 bg-linear-to-b from-card to-background sm:h-96">
         {view === "3D" && glbUrl ? (
           <SceneBoundary
             key={glbUrl}
@@ -60,44 +63,45 @@ export function PartViewer({
           <Message>There&apos;s no picture for this part, but we have its measurements.</Message>
         )}
         {views.length > 1 && (
-          <div role="group" aria-label="View" className="absolute top-3 right-3 flex text-sm">
+          <ToggleGroup
+            aria-label="View"
+            className="absolute top-3 right-3"
+            value={view}
+            onValueChange={setView}
+          >
             {views.map((name) => (
-              <button
-                key={name}
-                type="button"
-                aria-pressed={view === name}
-                onClick={() => setView(name)}
-                className="border border-line bg-surface px-3 py-1.5 font-medium first:rounded-l-md last:-ml-px last:rounded-r-md aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white"
-              >
+              <ToggleGroupItem key={name} value={name}>
                 {name}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         )}
       </div>
-      <figcaption className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line px-4 py-3 text-sm">
+      <figcaption className="flex flex-wrap gap-x-4 gap-y-1 border-t px-4 py-3 text-sm">
         <span className="font-medium">{formatSize(analysis, "in")}</span>
-        <span className="text-muted">{formatSize(analysis, "mm")}</span>
+        <span className="text-muted-foreground">{formatSize(analysis, "mm")}</span>
         {thicknessIn !== null && nominal !== null && (
-          <span className="text-muted">{formatInches(thicknessIn)} thick</span>
+          <span className="text-muted-foreground">{formatInches(thicknessIn)} thick</span>
         )}
         <div className="w-full pt-1">
           <UnitsControl part={part} onChange={onRemeasured} onFailed={onUnitsFailed} />
         </div>
-        {drawnFlat && <span className="w-full text-muted">Shown flat, before it&apos;s bent.</span>}
+        {drawnFlat && (
+          <span className="w-full text-muted-foreground">Shown flat, before it&apos;s bent.</span>
+        )}
         {fileNotes(analysis).map((warning, index) => (
-          <p key={index} className="w-full rounded-md bg-amber-50 p-2">
+          <Alert key={index} variant="warning" role="note" className="p-2">
             {warning.message}
-          </p>
+          </Alert>
         ))}
       </figcaption>
-    </figure>
+    </Card>
   );
 }
 
 function Message({ children }: { children: ReactNode }) {
   return (
-    <p className="flex size-full items-center justify-center px-8 text-center text-sm text-muted">
+    <p className="flex size-full items-center justify-center px-8 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );
