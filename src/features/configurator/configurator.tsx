@@ -64,6 +64,7 @@ export function Configurator({
   const { analysis } = part;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [requested, setRequested] = useState(() => searchParams.get("step"));
   const [choices, setChoices] = useState(() => initialChoices(analysis, options, saved));
   const [quantityText, setQuantityText] = useState(String(initialQuantity));
   const [firstStep] = useState(() => (saved ? "material" : "method"));
@@ -77,9 +78,20 @@ export function Configurator({
   const chosen = findStock(options, choices.stockId);
   const live = usePrice(part, configuration && quantity ? { configuration, quantity } : null);
 
-  // Steps live in the address, so the browser's Back button moves between them.
+  // Steps are also in the address, so the browser's Back button moves between them. They aren't
+  // read from `useSearchParams`, because that only updates once choices have finished saving.
+  useEffect(() => {
+    function follow() {
+      const { pathname, search } = window.location;
+      if (pathname.toLowerCase() !== `/parts/${part.id}`) return; // Leaving this page.
+      setRequested(new URLSearchParams(search).get("step"));
+    }
+    follow(); // Back may have been pressed while the page was loading.
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [part.id]);
+
   const customQuoteOnly = options.blocked.length > 0;
-  const requested = searchParams.get("step");
   const canOpen = (id: string) => {
     if (id === "services") return chosen !== null;
     if (id === "finish") return chosen !== null && bendsAreComplete(choices);
@@ -104,6 +116,7 @@ export function Configurator({
 
   function goTo(id: string) {
     moved.current = true;
+    setRequested(id);
     const params = new URLSearchParams(window.location.search);
     params.set("step", id);
     window.history.pushState(null, "", `?${params}`);
