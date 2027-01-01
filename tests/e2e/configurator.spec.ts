@@ -75,6 +75,42 @@ test("upload a part, configure it and see a live price", async ({ page }) => {
   await expect(page).toHaveURL("/parts");
 });
 
+test("steps don't wait for choices to be saved", async ({ page }) => {
+  await page.goto("/");
+  await upload(page, file("plate.dxf"));
+  await card(page, "plate").getByRole("link", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue to material" }).click();
+  const savePath = /\/parts\/[^/]+$/;
+  let save = () => {};
+  const saving = new Promise<void>((resolve) => (save = resolve));
+  let held = 0;
+  await page.route(savePath, async (route) => {
+    if (route.request().method() === "POST") {
+      held++;
+      await saving;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole("radio", { name: /Mild steel/ }).check();
+  await page.getByText("1/4 in", { exact: true }).click();
+  await page.getByRole("button", { name: "Continue to services" }).click();
+  await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+  await expect(page).toHaveURL(/step=services/);
+  await page.goBack();
+  await expect(page.getByRole("radio", { name: "1/4 in" })).toBeChecked();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
+  expect(held).toBe(1);
+
+  const saved = page.waitForResponse((response) => savePath.test(response.url()));
+  save();
+  await saved;
+  await page.getByRole("button", { name: "Continue to finishing" }).click();
+  await expect(page.getByRole("checkbox", { name: "Deburring" })).toBeVisible();
+  await expect(page).toHaveURL(/step=finish/);
+});
+
 test("a tube only offers tube", async ({ page }) => {
   await page.goto("/");
   await upload(page, file("tube.step"));
