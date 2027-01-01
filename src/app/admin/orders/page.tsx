@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OrdersTable } from "@/features/orders/orders-table";
@@ -13,14 +14,16 @@ export default async function AdminOrdersPage({ searchParams }: PageProps<"/admi
   const current: OrderStatus | undefined = FILTERS.find((filter) => filter === status);
   const page = await listOrdersForAdmin(current, beforeParam(before));
   const link = (label: string, filter?: OrderStatus) => (
-    <Link
+    <Button
       key={label}
-      href={filter ? `/admin/orders?status=${filter}` : "/admin/orders"}
+      variant="outline"
+      size="sm"
       aria-current={filter === current ? "page" : undefined}
-      className="rounded-md border border-line px-3 py-1.5 aria-[current]:border-accent aria-[current]:font-medium"
+      className="font-normal aria-[current]:border-primary aria-[current]:font-medium"
+      render={<Link href={filter ? `/admin/orders?status=${filter}` : "/admin/orders"} />}
     >
       {label}
-    </Link>
+    </Button>
   );
   return (
     <>
@@ -32,7 +35,7 @@ export default async function AdminOrdersPage({ searchParams }: PageProps<"/admi
       {page.orders.length > 0 ? (
         <OrdersTable page={page} status={current} basePath="/admin/orders" showEmail />
       ) : (
-        <p className="text-muted">No orders here.</p>
+        <p className="text-muted-foreground">No orders here.</p>
       )}
     </>
   );

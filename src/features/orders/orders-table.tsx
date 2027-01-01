@@ -1,3 +1,5 @@
+import { TextLink } from "@/components/text-link";
+import { Item, ItemGroup } from "@/components/ui/item";
 import Link from "next/link";
 import { formatCents, formatDate } from "@/lib/format";
 import type { OrderPage } from "./queries";
@@ -17,34 +19,33 @@ export function OrdersTable({
 }) {
   return (
     <>
-      <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+      <ItemGroup>
         {orders.map((order) => (
           <li key={order.id}>
-            <Link
-              href={`${basePath}/${order.id}`}
-              className="flex flex-wrap items-center gap-x-6 gap-y-1 p-4 text-sm hover:bg-background"
-            >
+            <Item render={<Link href={`${basePath}/${order.id}`} />} className="gap-x-6">
               <span className="font-medium">Order {order.number}</span>
               <span>{STATUS_LABELS[order.status]}</span>
-              <span className="order-last w-full truncate text-muted">
+              <span className="order-last w-full truncate text-muted-foreground">
                 {showEmail && `${order.contactEmail} · `}
                 {order.items
                   .map((item) => `${item.quantity.toLocaleString("en-US")} × ${item.partName}`)
                   .join(", ")}
               </span>
-              <span className="ml-auto text-muted">{order.paidAt && formatDate(order.paidAt)}</span>
+              <span className="ml-auto text-muted-foreground">
+                {order.paidAt && formatDate(order.paidAt)}
+              </span>
               <span className="tabular-nums">{formatCents(order.totalCents)}</span>
-            </Link>
+            </Item>
           </li>
         ))}
-      </ul>
+      </ItemGroup>
       {older && (
-        <Link
+        <TextLink
           href={{ pathname: basePath, query: { ...(status && { status }), before: older } }}
-          className="mt-4 inline-block text-sm text-accent underline"
+          className="mt-4 inline-block text-sm"
         >
           Older orders
-        </Link>
+        </TextLink>
       )}
     </>
   );

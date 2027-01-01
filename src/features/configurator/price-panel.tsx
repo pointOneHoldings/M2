@@ -1,7 +1,19 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableRow,
+} from "@/components/ui/table";
 import { addBusinessDays } from "@/lib/business-days";
 import { formatCents } from "@/lib/format";
 import type { usePrice } from "./use-price";
@@ -33,40 +45,37 @@ export function PricePanel({
 }) {
   const { price, error, current, idle, retry } = live;
   return (
-    <aside
-      aria-label="Price"
-      className="space-y-5 rounded-lg border border-line bg-surface p-5 lg:sticky lg:top-6"
-    >
-      <label className="flex items-center justify-between gap-4 text-sm font-medium">
-        Quantity
-        <input
+    <Card render={<aside />} aria-label="Price" className="gap-5 px-5 py-5 lg:sticky lg:top-6">
+      <Field orientation="horizontal" className="justify-between gap-4">
+        <FieldLabel>Quantity</FieldLabel>
+        <Input
           type="number"
           inputMode="numeric"
           min={1}
           max={100000}
           value={quantityText}
           onChange={(event) => onQuantity(event.target.value)}
-          className="h-10 w-28 rounded-md border border-line px-3 text-right text-base"
+          className="w-28 text-right"
         />
-      </label>
+      </Field>
 
       {/* Always here, so that screen readers announce what appears in it. */}
       <div aria-live="polite" aria-busy={!idle && !current}>
         {!hasMaterial ? (
-          <p className="text-sm text-muted">Choose a material to see your price.</p>
+          <p className="text-sm text-muted-foreground">Choose a material to see your price.</p>
         ) : idle ? (
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted-foreground">
             Enter a quantity from 1 to 100,000 to see your price.
           </p>
         ) : error ? (
           <div className="space-y-2">
             <ErrorText>{error}</ErrorText>
-            <button type="button" onClick={retry} className="text-sm text-accent underline">
+            <Button variant="link" size="inline" onClick={retry}>
               Try again
-            </button>
+            </Button>
           </div>
         ) : price === null ? (
-          <p className="text-sm text-muted">Working out your price…</p>
+          <p className="text-sm text-muted-foreground">Working out your price…</p>
         ) : (
           <div className={current ? "" : "opacity-50"}>
             {price.status === "priced" ? (
@@ -84,15 +93,11 @@ export function PricePanel({
 
       <div className="space-y-3">{children}</div>
       {onAskForQuote && (
-        <button
-          type="button"
-          onClick={onAskForQuote}
-          className="block w-full text-center text-sm text-accent underline"
-        >
+        <Button variant="link" size="inline" onClick={onAskForQuote}>
           Ask for a custom quote
-        </button>
+        </Button>
       )}
-    </aside>
+    </Card>
   );
 }
 
@@ -108,34 +113,34 @@ function Priced({
       <div>
         <p className="text-3xl font-semibold tracking-tight tabular-nums">
           {formatCents(price.unitPriceCents)}
-          <span className="ml-1 text-sm font-normal text-muted">each</span>
+          <span className="ml-1 text-sm font-normal text-muted-foreground">each</span>
         </p>
         <p className="mt-1 text-sm tabular-nums">
           {formatCents(price.totalCents)} for {price.quantity.toLocaleString("en-US")}, before
           shipping and tax
         </p>
       </div>
-      <table className="w-full text-sm tabular-nums">
-        <caption className="mb-1 text-left font-medium">Price each, by quantity</caption>
-        <tbody>
+      <Table className="tabular-nums">
+        <TableCaption>Price each, by quantity</TableCaption>
+        <TableBody>
           {price.breaks.map((row) => (
-            <tr key={row.quantity} className="border-t border-line">
-              <th scope="row" className="py-1.5 text-left font-normal">
-                <button
-                  type="button"
+            <TableRow key={row.quantity}>
+              <TableHead scope="row">
+                <Button
+                  variant="link"
+                  size="inline"
                   aria-label={`Set quantity to ${row.quantity}`}
                   onClick={() => onQuantity(String(row.quantity))}
-                  className="text-accent underline"
                 >
                   {row.quantity.toLocaleString("en-US")}
-                </button>
-              </th>
-              <td className="py-1.5 text-right">{formatCents(row.unitPriceCents)}</td>
-            </tr>
+                </Button>
+              </TableHead>
+              <TableCell className="pr-0 text-right">{formatCents(row.unitPriceCents)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-      <p className="text-sm text-muted">
+        </TableBody>
+      </Table>
+      <p className="text-sm text-muted-foreground">
         Order today and it ships around {date(addBusinessDays(new Date(), price.productionDays))}.
       </p>
     </div>

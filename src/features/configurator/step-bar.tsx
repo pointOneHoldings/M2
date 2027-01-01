@@ -1,7 +1,9 @@
+import { Step, Steps } from "@/components/ui/steps";
+
 /** The id of the heading that takes focus when the step changes. */
 export const STEP_HEADING = "step-heading";
 
-export type Step = { id: string; name: string };
+export type StepInfo = { id: string; name: string };
 
 export function StepBar({
   steps,
@@ -9,7 +11,7 @@ export function StepBar({
   canOpen,
   onOpen,
 }: {
-  steps: readonly Step[];
+  steps: readonly StepInfo[];
   current: string;
   canOpen: (id: string) => boolean;
   onOpen: (id: string) => void;
@@ -17,23 +19,19 @@ export function StepBar({
   const currentIndex = steps.findIndex((step) => step.id === current);
   return (
     <nav aria-label="Steps">
-      <ol className="grid grid-cols-4 gap-2">
+      <Steps className="text-xs sm:text-sm">
         {steps.map((step, index) => (
-          <li key={step.id}>
-            <button
-              type="button"
-              aria-current={step.id === current ? "step" : undefined}
-              disabled={!canOpen(step.id)}
-              onClick={() => onOpen(step.id)}
-              className={`w-full border-t-4 pt-2 text-left text-xs font-medium disabled:cursor-not-allowed disabled:text-muted sm:text-sm ${
-                index <= currentIndex ? "border-accent" : "border-line"
-              }`}
-            >
-              {step.name}
-            </button>
-          </li>
+          <Step
+            key={step.id}
+            reached={index <= currentIndex}
+            current={step.id === current}
+            disabled={!canOpen(step.id)}
+            onOpen={() => onOpen(step.id)}
+          >
+            {step.name}
+          </Step>
         ))}
-      </ol>
+      </Steps>
     </nav>
   );
 }

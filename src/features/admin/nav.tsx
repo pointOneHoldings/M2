@@ -17,7 +17,7 @@ export function AdminNav() {
   return (
     <nav
       aria-label="Admin"
-      className="mb-8 flex gap-6 overflow-x-auto border-b border-line text-sm font-medium"
+      className="mb-8 flex gap-6 overflow-x-auto border-b text-sm font-medium"
     >
       {LINKS.map(({ href, label }) => {
         const current = href === "/admin" ? pathname === href : pathname.startsWith(href);
@@ -26,7 +26,7 @@ export function AdminNav() {
             key={href}
             href={href}
             aria-current={current ? "page" : undefined}
-            className="-mb-px border-b-2 border-transparent pb-3 whitespace-nowrap text-muted hover:text-foreground aria-[current]:border-accent aria-[current]:text-foreground"
+            className="-mb-px border-b-2 border-transparent pb-3 whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current]:border-primary aria-[current]:text-foreground"
           >
             {label}
           </Link>

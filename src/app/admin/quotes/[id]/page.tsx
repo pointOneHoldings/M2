@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { Card } from "@/components/ui";
+import { TextAreaField } from "@/components/form-fields";
+import { TextAnchor } from "@/components/text-link";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PartAnalysis } from "@/contracts/cad";
 import type { PartConfiguration } from "@/contracts/configuration";
 import { ActionForm } from "@/features/admin/action-form";
-import { Badge, PageTitle, TextArea } from "@/features/admin/fields";
+import { PageTitle } from "@/features/admin/fields";
 import { day, money, show } from "@/features/admin/numbers";
 import { saveRequestNote } from "@/features/custom-quotes/actions";
 import { AnswerForm, DeclineForm, type AnswerDefaults } from "@/features/custom-quotes/answer-form";
@@ -112,140 +115,164 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
   return (
     <>
       <PageTitle title={part.name}>
-        <Badge>{STATUS_LABELS[request.status]}</Badge>
+        <Badge variant="outline">{STATUS_LABELS[request.status]}</Badge>
       </PageTitle>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           <Card>
-            <h2 className="mb-3 text-lg font-semibold">Request</h2>
-            <p className="text-sm">
-              {request.contactName},{" "}
-              <a href={`mailto:${request.contactEmail}`} className="text-accent underline">
-                {request.contactEmail}
-              </a>
-              , {day(request.createdAt)}
-            </p>
-            <p className="mt-3 text-sm">
-              Quantity {request.quantity}
-              {chosen
-                ? `, ${[chosen.material, ...chosen.services].join(", ")}`
-                : ", no material chosen"}
-            </p>
-            {request.message && (
-              <p className="mt-3 text-sm whitespace-pre-wrap">“{request.message}”</p>
-            )}
-            {request.reasons.length > 0 && (
-              <>
-                <h3 className="mt-5 text-sm font-semibold">Why it wasn’t priced instantly</h3>
-                <ul className="mt-1 list-disc pl-5 text-sm">
-                  {request.reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
+            <CardHeader>
+              <CardTitle>Request</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm">
+                {request.contactName},{" "}
+                <TextAnchor href={`mailto:${request.contactEmail}`}>
+                  {request.contactEmail}
+                </TextAnchor>
+                , {day(request.createdAt)}
+              </p>
+              <p className="mt-3 text-sm">
+                Quantity {request.quantity}
+                {chosen
+                  ? `, ${[chosen.material, ...chosen.services].join(", ")}`
+                  : ", no material chosen"}
+              </p>
+              {request.message && (
+                <p className="mt-3 text-sm whitespace-pre-wrap">“{request.message}”</p>
+              )}
+              {request.reasons.length > 0 && (
+                <>
+                  <h3 className="mt-5 text-sm font-semibold">Why it wasn’t priced instantly</h3>
+                  <ul className="mt-1 list-disc pl-5 text-sm">
+                    {request.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Part</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {drawingUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- a signed link to an SVG
+                <img
+                  src={drawingUrl}
+                  alt={`Drawing of ${part.name}`}
+                  className="mb-4 max-h-72 w-full"
+                />
+              )}
+              {part.error && <p className="text-sm">{part.error.message}</p>}
+              {analysis && (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+                  {measurements(analysis).map(([name, value]) => (
+                    <div key={name} className="contents">
+                      <dt className="text-muted-foreground">{name}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {analysis && analysis.warnings.length > 0 && (
+                <ul className="mt-4 list-disc pl-5 text-sm">
+                  {analysis.warnings.map((warning, index) => (
+                    <li key={index}>{warning.message}</li>
                   ))}
                 </ul>
-              </>
-            )}
+              )}
+              {fileUrl && (
+                <TextAnchor href={fileUrl} className="mt-4 inline-block text-sm">
+                  Download {sourceFile!.name}
+                </TextAnchor>
+              )}
+            </CardContent>
           </Card>
           <Card>
-            <h2 className="mb-3 text-lg font-semibold">Part</h2>
-            {drawingUrl && (
-              // eslint-disable-next-line @next/next/no-img-element -- a signed link to an SVG
-              <img
-                src={drawingUrl}
-                alt={`Drawing of ${part.name}`}
-                className="mb-4 max-h-72 w-full"
-              />
-            )}
-            {part.error && <p className="text-sm">{part.error.message}</p>}
-            {analysis && (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
-                {measurements(analysis).map(([name, value]) => (
-                  <div key={name} className="contents">
-                    <dt className="text-muted">{name}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            {analysis && analysis.warnings.length > 0 && (
-              <ul className="mt-4 list-disc pl-5 text-sm">
-                {analysis.warnings.map((warning, index) => (
-                  <li key={index}>{warning.message}</li>
-                ))}
-              </ul>
-            )}
-            {fileUrl && (
-              <a href={fileUrl} className="mt-4 inline-block text-sm text-accent underline">
-                Download {sourceFile!.name}
-              </a>
-            )}
-          </Card>
-          <Card>
-            <ActionForm
-              action={saveRequestNote.bind(null, id)}
-              submitLabel="Save note"
-              variant="secondary"
-            >
-              <TextArea
-                label="Private note"
-                name="adminNote"
-                maxLength={5000}
-                defaultValue={request.adminNote}
-                hint="The customer never sees this. Saving one marks a new request as in review."
-              />
-            </ActionForm>
+            <CardContent>
+              <ActionForm
+                action={saveRequestNote.bind(null, id)}
+                submitLabel="Save note"
+                variant="outline"
+              >
+                <TextAreaField
+                  label="Private note"
+                  name="adminNote"
+                  maxLength={5000}
+                  defaultValue={request.adminNote}
+                  hint="The customer never sees this. Saving one marks a new request as in review."
+                />
+              </ActionForm>
+            </CardContent>
           </Card>
         </div>
         <div className="space-y-6">
           {request.status === "declined" && (
             <Card>
-              <h2 className="mb-2 text-lg font-semibold">Declined</h2>
-              <p className="text-sm whitespace-pre-wrap">“{request.reply}”</p>
+              <CardHeader>
+                <CardTitle>Declined</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm whitespace-pre-wrap">“{request.reply}”</p>
+              </CardContent>
             </Card>
           )}
           {quote && (
             <Card>
-              <h2 className="mb-2 text-lg font-semibold">Price sent</h2>
-              <p className="text-sm">
-                {money(quote.unitPriceCents)} each for {quote.quantity}, {money(quote.totalCents)}{" "}
-                in total. Valid until {day(quote.expiresAt)}.
-              </p>
-              {request.reply && (
-                <p className="mt-2 text-sm whitespace-pre-wrap">“{request.reply}”</p>
-              )}
+              <CardHeader>
+                <CardTitle>Price sent</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm">
+                  {money(quote.unitPriceCents)} each for {quote.quantity}, {money(quote.totalCents)}{" "}
+                  in total. Valid until {day(quote.expiresAt)}.
+                </p>
+                {request.reply && (
+                  <p className="mt-2 text-sm whitespace-pre-wrap">“{request.reply}”</p>
+                )}
+              </CardContent>
             </Card>
           )}
           <Card>
-            <h2 className="mb-4 text-lg font-semibold">
-              {quote ? "Send a new price" : "Send a price"}
-            </h2>
-            <p className="mb-5 text-sm">
-              {estimate ? (
-                <>
-                  {card?.placeholder && "Based on placeholder rates, so don’t rely on it. "}
-                  Today’s rates for what they chose, ignoring limits: {money(
-                    estimate.costCents,
-                  )}{" "}
-                  cost each at a quantity of {estimate.quantity}
-                  {estimate.unitPriceCents !== null &&
-                    `, which normally sells for ${money(estimate.unitPriceCents)}`}
-                  .
-                </>
-              ) : (
-                "There’s no suggested price. The part wasn’t fully measured, or your rates don’t cover what they chose."
-              )}
-            </p>
-            {part.status === "ready" || part.status === "failed" ? (
-              <AnswerForm {...target} defaults={defaults} />
-            ) : (
-              <p className="text-sm text-muted">
-                This part is being measured. Reload the page in a minute.
+            <CardHeader>
+              <CardTitle>{quote ? "Send a new price" : "Send a price"}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="mb-5 text-sm">
+                {estimate ? (
+                  <>
+                    {card?.placeholder && "Based on placeholder rates, so don’t rely on it. "}
+                    Today’s rates for what they chose, ignoring limits: {money(
+                      estimate.costCents,
+                    )}{" "}
+                    cost each at a quantity of {estimate.quantity}
+                    {estimate.unitPriceCents !== null &&
+                      `, which normally sells for ${money(estimate.unitPriceCents)}`}
+                    .
+                  </>
+                ) : (
+                  "There’s no suggested price. The part wasn’t fully measured, or your rates don’t cover what they chose."
+                )}
               </p>
-            )}
+              {part.status === "ready" || part.status === "failed" ? (
+                <AnswerForm {...target} defaults={defaults} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  This part is being measured. Reload the page in a minute.
+                </p>
+              )}
+            </CardContent>
           </Card>
           {(request.status === "new" || request.status === "in_review") && (
             <Card>
-              <h2 className="mb-4 text-lg font-semibold">Or decline</h2>
-              <DeclineForm {...target} />
+              <CardHeader>
+                <CardTitle>Or decline</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DeclineForm {...target} />
+              </CardContent>
             </Card>
           )}
         </div>

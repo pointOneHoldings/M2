@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { buttonClass, Card } from "@/components/ui";
+import { TextAnchor, TextLink } from "@/components/text-link";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MAX_CART_LINES } from "@/features/cart/cart";
 import { CartLine } from "@/features/cart/cart-line";
 import { GUEST_COOKIE } from "@/features/cart/guest-choice";
@@ -22,11 +24,13 @@ export default async function CartPage() {
   if (!cart || cart.blocker === "empty") {
     return (
       <Card className="mx-auto max-w-md text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Your cart is empty</h1>
-        <p className="mt-2 mb-6 text-muted">Upload a part to see its price.</p>
-        <Link href="/" className={buttonClass()}>
-          Upload a part
-        </Link>
+        <CardHeader>
+          <CardTitle render={<h1 />}>Your cart is empty</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="mb-6 text-muted-foreground">Upload a part to see its price.</p>
+          <Button render={<Link href="/" />}>Upload a part</Button>
+        </CardContent>
       </Card>
     );
   }
@@ -57,11 +61,11 @@ export default async function CartPage() {
       <section>
         <div className="flex items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">Cart</h1>
-          <Link href="/" className="text-sm text-accent underline">
+          <TextLink href="/" className="text-sm">
             Add another part
-          </Link>
+          </TextLink>
         </div>
-        <ul className="mt-4 divide-y divide-line border-y border-line">
+        <ul className="mt-4 divide-y border-y">
           {lines.map((line) => (
             <CartLine key={line.itemId} line={line} />
           ))}
@@ -70,7 +74,7 @@ export default async function CartPage() {
           <span>Subtotal</span>
           <span>{formatCents(cart.subtotalCents)}</span>
         </div>
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-muted-foreground">
           Ready to ship in about {plural(cart.productionDays, "business day")}.
         </p>
       </section>
@@ -93,46 +97,42 @@ function Blocked({ cart }: { cart: Cart }) {
   const { subtotalCents, minOrderCents } = cart;
   return (
     <Card role="status">
-      <h2 className="font-semibold">
-        {cart.blocker === "too_many" && `An order holds up to ${MAX_CART_LINES} parts`}
-        {cart.blocker === "expired" && "A price has expired"}
-        {cart.blocker === "above_maximum" && "This order is too large to pay for online"}
-        {cart.blocker === "no_rates" && "We can't take orders right now"}
-        {cart.blocker === "below_minimum" && `Orders start at ${formatCents(minOrderCents)}`}
-        {cart.blocker === "needs_freight" && "This order needs freight shipping"}
-      </h2>
-      <p className="mt-2 text-sm text-muted">
-        {cart.blocker === "too_many" &&
-          `Remove ${cart.lines.length - MAX_CART_LINES} to check out, and order the rest separately.`}
-        {cart.blocker === "expired" && "Update or remove the marked part to check out."}
-        {cart.blocker === "above_maximum" && (
-          <>
-            Write to{" "}
-            <a
-              href={`mailto:${env().SUPPORT_EMAIL}?subject=Large%20order`}
-              className="text-accent underline"
-            >
-              {env().SUPPORT_EMAIL}
-            </a>{" "}
-            and we&apos;ll arrange it with you, or split it into smaller orders.
-          </>
-        )}
-        {cart.blocker === "no_rates" && "Your cart is saved. Please come back a little later."}
-        {cart.blocker === "below_minimum" &&
-          `Add ${formatCents(minOrderCents - subtotalCents)} more to check out. Raising a quantity often lowers the price of each part.`}
-        {cart.blocker === "needs_freight" && (
-          <>
-            It&apos;s too large or heavy for parcel carriers. Write to{" "}
-            <a
-              href={`mailto:${env().SUPPORT_EMAIL}?subject=Freight%20quote`}
-              className="text-accent underline"
-            >
-              {env().SUPPORT_EMAIL}
-            </a>{" "}
-            with your part names and ZIP code for a freight price, or order fewer parts at a time.
-          </>
-        )}
-      </p>
+      <CardHeader>
+        <CardTitle>
+          {cart.blocker === "too_many" && `An order holds up to ${MAX_CART_LINES} parts`}
+          {cart.blocker === "expired" && "A price has expired"}
+          {cart.blocker === "above_maximum" && "This order is too large to pay for online"}
+          {cart.blocker === "no_rates" && "We can't take orders right now"}
+          {cart.blocker === "below_minimum" && `Orders start at ${formatCents(minOrderCents)}`}
+          {cart.blocker === "needs_freight" && "This order needs freight shipping"}
+        </CardTitle>
+        <CardDescription>
+          {cart.blocker === "too_many" &&
+            `Remove ${cart.lines.length - MAX_CART_LINES} to check out, and order the rest separately.`}
+          {cart.blocker === "expired" && "Update or remove the marked part to check out."}
+          {cart.blocker === "above_maximum" && (
+            <>
+              Write to{" "}
+              <TextAnchor href={`mailto:${env().SUPPORT_EMAIL}?subject=Large%20order`}>
+                {env().SUPPORT_EMAIL}
+              </TextAnchor>{" "}
+              and we&apos;ll arrange it with you, or split it into smaller orders.
+            </>
+          )}
+          {cart.blocker === "no_rates" && "Your cart is saved. Please come back a little later."}
+          {cart.blocker === "below_minimum" &&
+            `Add ${formatCents(minOrderCents - subtotalCents)} more to check out. Raising a quantity often lowers the price of each part.`}
+          {cart.blocker === "needs_freight" && (
+            <>
+              It&apos;s too large or heavy for parcel carriers. Write to{" "}
+              <TextAnchor href={`mailto:${env().SUPPORT_EMAIL}?subject=Freight%20quote`}>
+                {env().SUPPORT_EMAIL}
+              </TextAnchor>{" "}
+              with your part names and ZIP code for a freight price, or order fewer parts at a time.
+            </>
+          )}
+        </CardDescription>
+      </CardHeader>
     </Card>
   );
 }

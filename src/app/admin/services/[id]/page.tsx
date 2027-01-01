@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Card } from "@/components/ui";
+import { TextLink } from "@/components/text-link";
+import { Alert } from "@/components/ui/alert";
+import { Card, CardContent } from "@/components/ui/card";
 import { ServiceForm } from "@/features/admin/catalog/service-form";
 import { listServices } from "@/features/admin/catalog/store";
-import { Notice, PageTitle } from "@/features/admin/fields";
+import { PageTitle } from "@/features/admin/fields";
 import { requireAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Service" };
@@ -17,15 +18,19 @@ export default async function ServicePage({ params }: PageProps<"/admin/services
   return (
     <div className="max-w-3xl space-y-6">
       <PageTitle title={service.name}>
-        <Link href="/admin/rates" className="text-sm font-medium text-accent underline">
+        <TextLink href="/admin/rates" className="text-sm font-medium">
           Set rates
-        </Link>
+        </TextLink>
       </PageTitle>
       {!service.hasRate && (
-        <Notice>Customers won’t see this until it has a rate. Set one on the rates page.</Notice>
+        <Alert role="status">
+          Customers won’t see this until it has a rate. Set one on the rates page.
+        </Alert>
       )}
       <Card>
-        <ServiceForm service={service} />
+        <CardContent>
+          <ServiceForm service={service} />
+        </CardContent>
       </Card>
     </div>
   );

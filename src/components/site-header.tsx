@@ -9,7 +9,7 @@ export async function SiteHeader() {
   const signedIn = user && !user.isGuest;
   const cartItems = user ? await countCartItems(user.id) : 0;
   return (
-    <header className="border-b border-line bg-surface">
+    <header className="border-b bg-card">
       <nav className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 text-sm font-medium sm:px-6">
         <Link href="/" className="mr-auto text-lg font-semibold tracking-tight">
           {siteConfig.name}

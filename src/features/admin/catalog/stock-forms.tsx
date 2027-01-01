@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Field } from "@/components/ui";
+import { CheckboxField, SelectField, TextField } from "@/components/form-fields";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { NativeSelectOption } from "@/components/ui/native-select";
 import type { TubeProfile } from "@/contracts/cad";
 import { ActionForm } from "../action-form";
-import { Badge, Checkbox, Select } from "../fields";
 import { addSheet, addTube, editStock } from "./actions";
 
 export function AddSheetForm({ materialId }: { materialId: string }) {
@@ -13,11 +15,17 @@ export function AddSheetForm({ materialId }: { materialId: string }) {
       action={addSheet.bind(null, materialId)}
       submitLabel="Add sheet"
       clearOnSuccess
-      variant="secondary"
+      variant="outline"
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Thickness (in)" name="thicknessIn" required inputMode="decimal" />
-        <Field label="Label" name="label" required maxLength={60} hint="Such as 1/4 in or 16 ga" />
+        <TextField label="Thickness (in)" name="thicknessIn" required inputMode="decimal" />
+        <TextField
+          label="Label"
+          name="label"
+          required
+          maxLength={60}
+          hint="Such as 1/4 in or 16 ga"
+        />
       </div>
     </ActionForm>
   );
@@ -30,32 +38,32 @@ export function AddTubeForm({ materialId }: { materialId: string }) {
       action={addTube.bind(null, materialId)}
       submitLabel="Add tube"
       clearOnSuccess
-      variant="secondary"
+      variant="outline"
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        <Select
+        <SelectField
           label="Shape"
           name="profile"
           value={profile}
           onChange={(event) => setProfile(event.target.value as TubeProfile)}
         >
-          <option value="square">Square</option>
-          <option value="rect">Rectangular</option>
-          <option value="round">Round</option>
-        </Select>
-        <Field
+          <NativeSelectOption value="square">Square</NativeSelectOption>
+          <NativeSelectOption value="rect">Rectangular</NativeSelectOption>
+          <NativeSelectOption value="round">Round</NativeSelectOption>
+        </SelectField>
+        <TextField
           label={profile === "round" ? "Outside diameter (in)" : "Outside width (in)"}
           name="widthIn"
           required
           inputMode="decimal"
         />
         {profile === "rect" ? (
-          <Field label="Outside height (in)" name="heightIn" required inputMode="decimal" />
+          <TextField label="Outside height (in)" name="heightIn" required inputMode="decimal" />
         ) : (
           <input type="hidden" name="heightIn" value="" />
         )}
-        <Field label="Wall (in)" name="wallIn" required inputMode="decimal" />
-        <Field
+        <TextField label="Wall (in)" name="wallIn" required inputMode="decimal" />
+        <TextField
           label="Label"
           name="label"
           required
@@ -81,20 +89,20 @@ export function StockRow({
       <ActionForm
         action={editStock.bind(null, process, stock.id)}
         submitLabel="Save"
-        variant="secondary"
+        variant="outline"
         className="flex flex-wrap items-center gap-4"
       >
-        <span className="w-44 text-sm text-muted tabular-nums">{size}</span>
-        <input
+        <span className="w-44 text-sm text-muted-foreground tabular-nums">{size}</span>
+        <Input
           name="label"
           aria-label={`Label for ${size}`}
           required
           maxLength={60}
           defaultValue={stock.label}
-          className="h-11 flex-1 rounded-md border border-line bg-surface px-3"
+          className="w-auto min-w-48 flex-1"
         />
-        <Checkbox label="Show" name="active" defaultChecked={stock.active} />
-        {!stock.hasRate && <Badge>No rate yet</Badge>}
+        <CheckboxField label="Show" name="active" defaultChecked={stock.active} />
+        {!stock.hasRate && <Badge variant="outline">No rate yet</Badge>}
       </ActionForm>
     </li>
   );

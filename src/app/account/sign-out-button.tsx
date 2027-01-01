@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
@@ -17,7 +18,7 @@ export function SignOutButton() {
 
   return (
     <div className="space-y-3">
-      <Button variant="secondary" onClick={signOut}>
+      <Button variant="outline" onClick={signOut}>
         Sign out
       </Button>
       {failed && <ErrorText>You&apos;re still signed in. Please try again.</ErrorText>}

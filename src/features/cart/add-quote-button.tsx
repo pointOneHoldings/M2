@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 import { addQuoteToCart } from "./actions";
 
 export function AddQuoteButton({ quoteId }: { quoteId: string }) {

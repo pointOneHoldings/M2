@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
+import { TextLink } from "@/components/text-link";
 import { quantitySchema } from "@/contracts/configuration";
 import { getCartItem } from "@/features/cart";
 import { Configurator } from "@/features/configurator/configurator";
@@ -36,9 +36,9 @@ export default async function PartPage({ params, searchParams }: PageProps<"/par
 
   const heading = (
     <div>
-      <Link href="/parts" className="text-sm text-accent underline">
+      <TextLink href="/parts" className="text-sm">
         Your parts
-      </Link>
+      </TextLink>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight break-words">{part.name}</h1>
     </div>
   );

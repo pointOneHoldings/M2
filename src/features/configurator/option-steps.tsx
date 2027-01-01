@@ -1,5 +1,14 @@
 "use client";
 
+import { SelectField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupButton, RadioGroupItem } from "@/components/ui/radio-group";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useState, type ReactNode } from "react";
 import type { PartAnalysis } from "@/contracts/cad";
 import type { OptionMaterial, OptionService, PartOptions } from "@/contracts/pricing";
@@ -29,13 +38,33 @@ function StepHeading({ title, children }: { title: string; children?: ReactNode 
       >
         {title}
       </h2>
-      {children && <p className="mt-1 text-sm text-muted">{children}</p>}
+      {children && <p className="mt-1 text-sm text-muted-foreground">{children}</p>}
     </div>
   );
 }
 
-const optionBox =
-  "block w-full rounded-lg border border-line bg-surface p-4 text-left has-checked:border-accent has-checked:ring-1 has-checked:ring-accent has-disabled:opacity-60";
+/** A radio with its description. */
+function RadioCard({
+  value,
+  disabled,
+  title,
+  children,
+}: {
+  value: string;
+  disabled: boolean;
+  title: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <ChoiceCard disabled={disabled}>
+      <span className="flex items-center gap-3 font-medium">
+        <RadioGroupItem value={value} disabled={disabled} />
+        {title}
+      </span>
+      <span className="mt-1 block pl-7 text-sm text-muted-foreground">{children}</span>
+    </ChoiceCard>
+  );
+}
 
 export function MethodStep({ analysis }: { analysis: PartAnalysis }) {
   const tube = analysis.kind === "tube";
@@ -54,27 +83,18 @@ export function MethodStep({ analysis }: { analysis: PartAnalysis }) {
   return (
     <>
       <StepHeading title="How it's made">We picked this from your file.</StepHeading>
-      <fieldset className="space-y-3">
-        <legend className="sr-only">Production method</legend>
+      <RadioGroup aria-label="Production method" value={tube ? "Tube cutting" : "Sheet cutting"}>
         {methods.map((method) => (
-          <label key={method.name} className={optionBox}>
-            <span className="flex items-center gap-3 font-medium">
-              <input
-                type="radio"
-                name="method"
-                checked={method.fits}
-                disabled={!method.fits}
-                readOnly
-                className="accent-accent"
-              />
-              {method.name}
-            </span>
-            <span className="mt-1 block pl-6 text-sm text-muted">
-              {method.fits ? method.detail : "Not for this file."}
-            </span>
-          </label>
+          <RadioCard
+            key={method.name}
+            value={method.name}
+            disabled={!method.fits}
+            title={method.name}
+          >
+            {method.fits ? method.detail : "Not for this file."}
+          </RadioCard>
         ))}
-      </fieldset>
+      </RadioGroup>
     </>
   );
 }
@@ -95,42 +115,39 @@ export function MaterialStep({ options, choices, onChange }: StepProps) {
   return (
     <>
       <StepHeading title="Material" />
-      <div role="group" aria-label="Kind of metal" className="flex flex-wrap gap-2">
+      <ToggleGroup
+        variant="pill"
+        aria-label="Kind of metal"
+        value={category}
+        onValueChange={setOpened}
+      >
         {categories.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={name === category}
-            onClick={() => setOpened(name)}
-            className="rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-white"
-          >
+          <ToggleGroupItem key={name} value={name}>
             {name}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
-      <fieldset className="space-y-3">
-        <legend className="sr-only">Grade</legend>
+      </ToggleGroup>
+      <RadioGroup
+        aria-label="Grade"
+        value={choices.materialId}
+        onValueChange={(id) => {
+          const material = options.materials.find((candidate) => candidate.id === id);
+          if (material) choose(material);
+        }}
+      >
         {options.materials
           .filter((material) => material.category === category)
           .map((material) => (
-            <label key={material.id} className={optionBox}>
-              <span className="flex items-center gap-3 font-medium">
-                <input
-                  type="radio"
-                  name="material"
-                  checked={material.id === choices.materialId}
-                  disabled={!isAvailable(material)}
-                  onChange={() => choose(material)}
-                  className="accent-accent"
-                />
-                {material.name} {material.grade}
-              </span>
-              <span className="mt-1 block pl-6 text-sm text-muted">
-                {isAvailable(material) ? material.description : material.stock[0]?.issue?.message}
-              </span>
-            </label>
+            <RadioCard
+              key={material.id}
+              value={material.id}
+              disabled={!isAvailable(material)}
+              title={`${material.name} ${material.grade}`}
+            >
+              {isAvailable(material) ? material.description : material.stock[0]?.issue?.message}
+            </RadioCard>
           ))}
-      </fieldset>
+      </RadioGroup>
       {selected && selected.category === category && (
         <StockPicker
           key={selected.id}
@@ -157,28 +174,22 @@ function StockPicker({
 }) {
   const unavailable = material.stock.filter((stock) => stock.issue);
   return (
-    <fieldset>
-      <legend className="mb-2 font-medium">{title}</legend>
-      <div className="flex flex-wrap gap-2">
+    <section aria-label={title}>
+      <h3 className="mb-2 font-medium">{title}</h3>
+      <RadioGroup
+        aria-label={title}
+        className="flex flex-wrap gap-2"
+        value={stockId}
+        onValueChange={(id) => id && onChange(id)}
+      >
         {material.stock.map((stock) => (
-          <label
-            key={stock.id}
-            className="rounded-md border border-line bg-surface px-3 py-2 text-sm font-medium has-checked:border-accent has-checked:bg-accent has-checked:text-white has-disabled:cursor-not-allowed has-disabled:text-muted has-disabled:line-through has-disabled:opacity-60 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
-          >
-            <input
-              type="radio"
-              name="stock"
-              checked={stock.id === stockId}
-              disabled={stock.issue !== null}
-              onChange={() => onChange(stock.id)}
-              className="sr-only"
-            />
+          <RadioGroupButton key={stock.id} value={stock.id} disabled={stock.issue !== null}>
             {stock.label}
-          </label>
+          </RadioGroupButton>
         ))}
-      </div>
+      </RadioGroup>
       {unavailable.length > 0 && (
-        <details className="mt-3 text-sm text-muted">
+        <details className="mt-3 text-sm text-muted-foreground">
           <summary className="cursor-pointer">Why are some crossed out?</summary>
           <ul className="mt-2 space-y-1">
             {unavailable.map((stock) => (
@@ -189,7 +200,7 @@ function StockPicker({
           </ul>
         </details>
       )}
-    </fieldset>
+    </section>
   );
 }
 
@@ -204,25 +215,22 @@ export function StockSelect({
   onChange: (stockId: string | null) => void;
 }) {
   return (
-    <label className="block text-sm font-medium">
-      Material and {options.process === "tube" ? "size" : "thickness"}
-      <select
-        value={stockId ?? ""}
-        onChange={(event) => onChange(event.target.value || null)}
-        className="mt-1.5 block h-11 w-full rounded-md border border-line bg-surface px-3 text-base font-normal"
-      >
-        <option value="">Something else, or not sure</option>
-        {options.materials.map((material) => (
-          <optgroup key={material.id} label={`${material.name} ${material.grade}`}>
-            {material.stock.map((stock) => (
-              <option key={stock.id} value={stock.id}>
-                {material.name} {material.grade}, {stock.label}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <SelectField
+      label={`Material and ${options.process === "tube" ? "size" : "thickness"}`}
+      value={stockId ?? ""}
+      onChange={(event) => onChange(event.target.value || null)}
+    >
+      <NativeSelectOption value="">Something else, or not sure</NativeSelectOption>
+      {options.materials.map((material) => (
+        <optgroup key={material.id} label={`${material.name} ${material.grade}`}>
+          {material.stock.map((stock) => (
+            <NativeSelectOption key={stock.id} value={stock.id}>
+              {material.name} {material.grade}, {stock.label}
+            </NativeSelectOption>
+          ))}
+        </optgroup>
+      ))}
+    </SelectField>
   );
 }
 
@@ -237,34 +245,42 @@ export function ServicesStep({
   return (
     <>
       <StepHeading title="Services" />
-      <section className="rounded-lg border border-line bg-surface p-4">
-        <h3 className="font-medium">Bending</h3>
-        {analysis.kind !== "bent" ? (
-          <p className="mt-1 text-sm text-muted">
-            {analysis.kind === "tube"
-              ? "We don't bend tube."
-              : "Your file has no bends. To add some, draw bend lines in the DXF or upload a bent STEP file."}
-          </p>
-        ) : editable ? (
-          <BendEditor
-            analysis={analysis}
-            bends={choices.bends}
-            onChange={(bends) => onChange({ bends })}
-          />
-        ) : (
-          <>
-            <p className="mt-1 mb-3 text-sm text-muted">Included, exactly as in your file.</p>
-            <ol className="space-y-1 text-sm">
-              {analysis.bends.map((bend, index) => (
-                <li key={index}>
-                  Bend {index + 1}: {bend.angleDeg}° {bend.direction}, {formatInches(bend.lengthIn)}{" "}
-                  long
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
-      </section>
+      <Card className="gap-1 py-4">
+        <CardHeader className="px-4">
+          <CardTitle render={<h3 />} className="text-base font-medium">
+            Bending
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="px-4">
+          {analysis.kind !== "bent" ? (
+            <p className="text-sm text-muted-foreground">
+              {analysis.kind === "tube"
+                ? "We don't bend tube."
+                : "Your file has no bends. To add some, draw bend lines in the DXF or upload a bent STEP file."}
+            </p>
+          ) : editable ? (
+            <BendEditor
+              analysis={analysis}
+              bends={choices.bends}
+              onChange={(bends) => onChange({ bends })}
+            />
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-muted-foreground">
+                Included, exactly as in your file.
+              </p>
+              <ol className="space-y-1 text-sm">
+                {analysis.bends.map((bend, index) => (
+                  <li key={index}>
+                    Bend {index + 1}: {bend.angleDeg}° {bend.direction},{" "}
+                    {formatInches(bend.lengthIn)} long
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </CardContent>
+      </Card>
       <ServiceList services={services} choices={choices} onChange={onChange} />
     </>
   );
@@ -281,16 +297,17 @@ function BendEditor({
 }) {
   const set = (index: number, changes: Partial<BendChoice>) =>
     onChange(bends.map((bend, i) => (i === index ? { ...bend, ...changes } : bend)));
-  const field = "disabled:opacity-60 h-10 rounded-md border border-line bg-surface px-2";
   return (
     <>
-      <p className="mt-1 text-sm text-muted">
+      <p className="text-sm text-muted-foreground">
         Your drawing shows where to bend. Tell us how far each bend turns from flat, and which way
         as you look at the outline: up is toward you.
       </p>
       {bends.length > 1 && (
-        <button
-          type="button"
+        <Button
+          variant="link"
+          size="inline"
+          className="mt-2"
           onClick={() =>
             onChange(
               analysis.bends.map((given) => ({
@@ -300,17 +317,16 @@ function BendEditor({
             )
           }
           disabled={bends[0].angleDeg === null || bends[0].direction === null}
-          className="mt-2 text-sm text-accent underline disabled:text-muted disabled:no-underline"
         >
           Use bend 1 for all
-        </button>
+        </Button>
       )}
       <ol className="mt-3 space-y-3">
         {bends.map((bend, index) => (
           <li key={index} className="flex flex-wrap items-center gap-3 text-sm">
             <span className="w-28">
               Bend {index + 1}
-              <span className="block text-muted">
+              <span className="block text-muted-foreground">
                 {formatInches(analysis.bends[index].lengthIn)} long
               </span>
             </span>
@@ -319,21 +335,19 @@ function BendEditor({
               value={bend.angleDeg}
               disabled={analysis.bends[index].angleDeg !== null}
               onChange={(angleDeg) => set(index, { angleDeg })}
-              className={`w-20 ${field}`}
             />
-            <select
+            <NativeSelect
               aria-label={`Direction of bend ${index + 1}`}
               value={bend.direction ?? ""}
               disabled={analysis.bends[index].direction !== null}
               onChange={(event) => set(index, { direction: event.target.value as "up" | "down" })}
-              className={field}
             >
-              <option value="" disabled>
+              <NativeSelectOption value="" disabled>
                 Direction
-              </option>
-              <option value="up">Up</option>
-              <option value="down">Down</option>
-            </select>
+              </NativeSelectOption>
+              <NativeSelectOption value="up">Up</NativeSelectOption>
+              <NativeSelectOption value="down">Down</NativeSelectOption>
+            </NativeSelect>
           </li>
         ))}
       </ol>
@@ -347,14 +361,12 @@ function AngleInput({
   value,
   disabled,
   onChange,
-  className,
 }: {
   label: string;
   value: number | null;
   /** The file already says, and the flat size was measured for that angle. */
   disabled: boolean;
   onChange: (value: number | null) => void;
-  className: string;
 }) {
   const [text, setText] = useState("");
   const parse = (typed: string) => {
@@ -364,7 +376,7 @@ function AngleInput({
   // The value can also come from the file, or from "Use bend 1 for all".
   const shown = value === null || parse(text) === value ? text : String(value);
   return (
-    <input
+    <Input
       type="number"
       aria-label={label}
       disabled={disabled}
@@ -378,7 +390,7 @@ function AngleInput({
         setText(event.target.value);
         onChange(parse(event.target.value));
       }}
-      className={`aria-invalid:border-danger ${className}`}
+      className="w-24"
     />
   );
 }
@@ -417,48 +429,42 @@ function ServiceList({
       {services.map((service) => {
         const selected = choices.services.find(({ serviceId }) => serviceId === service.id);
         return (
-          <div key={service.id} className={optionBox}>
+          <ChoiceCard key={service.id} render={<div />} disabled={service.issue !== null}>
             <label className="flex items-center gap-3 font-medium">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={selected !== undefined}
                 disabled={service.issue !== null}
-                onChange={(event) =>
-                  event.target.checked
-                    ? select(service.id, service.options[0]?.id ?? null)
-                    : remove(service.id)
+                onCheckedChange={(checked) =>
+                  checked ? select(service.id, service.options[0]?.id ?? null) : remove(service.id)
                 }
-                className="accent-accent"
               />
               {service.name}
             </label>
-            <p className="mt-1 pl-6 text-sm text-muted">
+            <p className="mt-1 pl-7 text-sm text-muted-foreground">
               {service.issue?.message ?? service.description}
             </p>
             {selected && service.options.length > 0 && (
-              <fieldset className="mt-3 flex flex-wrap gap-2 pl-6">
-                <legend className="sr-only">{service.name} options</legend>
+              <RadioGroup
+                className="mt-3 flex flex-wrap gap-2 pl-7"
+                aria-label={`${service.name} options`}
+                value={selected.optionId}
+                onValueChange={(optionId) => optionId && select(service.id, optionId)}
+              >
                 {service.options.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={option.id === selected.optionId}
-                    onClick={() => select(service.id, option.id)}
-                    className="flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
-                  >
+                  <RadioGroupButton key={option.id} value={option.id}>
                     {option.hex && (
                       <span
                         aria-hidden
-                        className="size-4 rounded-full border border-line"
+                        className="size-4 shrink-0 rounded-full border"
                         style={{ backgroundColor: option.hex }}
                       />
                     )}
                     {option.name}
-                  </button>
+                  </RadioGroupButton>
                 ))}
-              </fieldset>
+              </RadioGroup>
             )}
-          </div>
+          </ChoiceCard>
         );
       })}
     </div>

@@ -8,7 +8,7 @@ export function PartThumbnail({
 }) {
   return (
     <div
-      className={`flex shrink-0 items-center justify-center rounded-md border border-line bg-background p-2 ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-md border bg-background p-2 ${className}`}
     >
       {part.svgUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- private, signed and already tiny
@@ -18,7 +18,7 @@ export function PartThumbnail({
           className="size-full object-contain"
         />
       ) : (
-        <svg viewBox="0 0 24 24" aria-hidden className="size-8 fill-none stroke-muted">
+        <svg viewBox="0 0 24 24" aria-hidden className="size-8 fill-none stroke-muted-foreground">
           <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5m8 4.5v9" />
         </svg>
       )}

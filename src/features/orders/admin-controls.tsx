@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   addShipment,
   approveOrder,
@@ -37,7 +39,7 @@ export function AdminControls({
   const button = (
     label: string,
     action: () => Promise<ActionResult>,
-    variant?: "primary" | "secondary",
+    variant?: "default" | "outline" | "destructive",
   ) => (
     <Button className="w-full" variant={variant} disabled={pending} onClick={() => run(action)}>
       {label}
@@ -49,18 +51,18 @@ export function AdminControls({
   return (
     <div className="space-y-3">
       {status === "in_review" &&
-        button("Approve for production", () => approveOrder(orderId), "primary")}
+        button("Approve for production", () => approveOrder(orderId), "default")}
       {status === "paid" &&
         hasJobAddress &&
-        button("Send to the shop", () => sendToShop(orderId), "primary")}
+        button("Send to the shop", () => sendToShop(orderId), "default")}
       {status === "paid" &&
         button(
           "Mark as in production",
           () => markInProduction(orderId),
-          hasJobAddress ? "secondary" : "primary",
+          hasJobAddress ? "outline" : "default",
         )}
       {status === "shipped" &&
-        button("Mark as delivered", () => confirmDelivery(orderId), "primary")}
+        button("Mark as delivered", () => confirmDelivery(orderId), "default")}
       {canShip && (
         <ShipmentForm
           another={status === "shipped"}
@@ -72,30 +74,34 @@ export function AdminControls({
         button(
           jobSent ? "Send the job again" : "Send to the shop",
           () => sendToShop(orderId),
-          "secondary",
+          "outline",
         )}
       {canRefund &&
         (refunding ? (
-          <div className="space-y-3 rounded-md border border-danger p-3 text-sm">
+          <Alert
+            role="group"
+            aria-label="Cancel and refund"
+            className="space-y-3 border-destructive"
+          >
             <p>
               This returns the full payment to the customer and can&apos;t be undone.
               {jobSent && " The shop gets an email to stop, but call them too."}
             </p>
-            {button("Refund in full", () => cancelAndRefund(orderId), "primary")}
+            {button("Refund in full", () => cancelAndRefund(orderId), "destructive")}
             <Button
               className="w-full"
-              variant="secondary"
+              variant="outline"
               autoFocus
               disabled={pending}
               onClick={() => setRefunding(false)}
             >
               Keep the order
             </Button>
-          </div>
+          </Alert>
         ) : (
           <Button
             className="w-full"
-            variant="secondary"
+            variant="outline"
             disabled={pending}
             onClick={() => setRefunding(true)}
           >

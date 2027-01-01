@@ -1,8 +1,22 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Card, ErrorText, Field } from "@/components/ui";
-import { CellInput, Checkbox, NumberField } from "../fields";
+import { ErrorText } from "@/components/error-text";
+import { CheckboxField, TextField } from "@/components/form-fields";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { CellInput } from "../fields";
 import { saveRates } from "./actions";
 import type { DraftErrors, RateDraft } from "./draft";
 import { SERVICE_FIELDS, SHEET_FIELDS, TUBE_FIELDS, type FieldSet } from "./fields";
@@ -119,73 +133,91 @@ export function RatesEditor({
   return (
     <form onSubmit={submit} className="space-y-6">
       <Card>
-        <h2 className="mb-4 text-lg font-semibold">Margin and terms</h2>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {SETTINGS.map(({ name, ...props }) => (
-            <NumberField
-              key={name}
-              {...props}
-              value={draft[name]}
-              error={errors[name]}
-              onChange={(event) => set({ [name]: event.target.value })}
-            />
-          ))}
-        </div>
+        <CardHeader>
+          <CardTitle>Margin and terms</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {SETTINGS.map(({ name, ...props }) => (
+              <TextField
+                key={name}
+                inputMode="decimal"
+                autoComplete="off"
+                {...props}
+                value={draft[name]}
+                error={errors[name]}
+                onChange={(event) => set({ [name]: event.target.value })}
+              />
+            ))}
+          </div>
+        </CardContent>
       </Card>
 
       <Card>
-        <h2 className="text-lg font-semibold">Quantity discounts</h2>
-        <p className="mt-1 text-sm text-muted">
-          Taken off the selling price, so they come out of your margin. The largest quantity reached
-          applies.
-        </p>
-        <ul className="mt-4 space-y-3">
-          {draft.discounts.map((item, index) => (
-            <li key={index} className="flex flex-wrap items-center gap-2 text-sm">
-              <CellInput
-                aria-label={`Discount ${index + 1}: parts`}
-                value={item.minQuantity}
-                error={errors[`discounts.${index}.minQuantity`]}
-                onChange={(event) =>
-                  setItem("discounts", index, { minQuantity: event.target.value })
-                }
-              />
-              parts or more:
-              <CellInput
-                aria-label={`Discount ${index + 1}: percent off`}
-                value={item.discount}
-                error={errors[`discounts.${index}.discount`]}
-                onChange={(event) => setItem("discounts", index, { discount: event.target.value })}
-              />
-              % off
-              <span className="text-muted">{marginLeft(draft.margin, item.discount)}</span>
-              <RemoveButton
-                label={`Remove discount ${index + 1}`}
-                onClick={() => removeItem("discounts", index)}
-              />
-            </li>
-          ))}
-        </ul>
-        <Button
-          variant="secondary"
-          className="mt-4"
-          onClick={() =>
-            set({ discounts: [...draft.discounts, { minQuantity: "", discount: "" }] })
-          }
-        >
-          Add discount
-        </Button>
+        <CardHeader>
+          <CardTitle>Quantity discounts</CardTitle>
+          <CardDescription>
+            Taken off the selling price, so they come out of your margin. The largest quantity
+            reached applies.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ul className="space-y-3">
+            {draft.discounts.map((item, index) => (
+              <li key={index} className="flex flex-wrap items-center gap-2 text-sm">
+                <CellInput
+                  aria-label={`Discount ${index + 1}: parts`}
+                  value={item.minQuantity}
+                  error={errors[`discounts.${index}.minQuantity`]}
+                  onChange={(event) =>
+                    setItem("discounts", index, { minQuantity: event.target.value })
+                  }
+                />
+                parts or more:
+                <CellInput
+                  aria-label={`Discount ${index + 1}: percent off`}
+                  value={item.discount}
+                  error={errors[`discounts.${index}.discount`]}
+                  onChange={(event) =>
+                    setItem("discounts", index, { discount: event.target.value })
+                  }
+                />
+                % off
+                <span className="text-muted-foreground">
+                  {marginLeft(draft.margin, item.discount)}
+                </span>
+                <RemoveButton
+                  label={`Remove discount ${index + 1}`}
+                  onClick={() => removeItem("discounts", index)}
+                />
+              </li>
+            ))}
+          </ul>
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() =>
+              set({ discounts: [...draft.discounts, { minQuantity: "", discount: "" }] })
+            }
+          >
+            Add discount
+          </Button>
+        </CardContent>
       </Card>
 
       <Card>
-        <h2 className="mb-4 text-lg font-semibold">Quantities shown</h2>
-        <Field
-          label="Show customers a price for"
-          hint="Separate them with commas. Quantities that start a discount are added for you."
-          value={draft.breaks}
-          onChange={(event) => set({ breaks: event.target.value })}
-        />
-        {errors.breaks && <ErrorText>{errors.breaks}</ErrorText>}
+        <CardHeader>
+          <CardTitle>Quantities shown</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <TextField
+            label="Show customers a price for"
+            hint="Separate them with commas. Quantities that start a discount are added for you."
+            value={draft.breaks}
+            onChange={(event) => set({ breaks: event.target.value })}
+            error={errors.breaks}
+          />
+        </CardContent>
       </Card>
 
       {table("sheets", "Sheet", SHEET_FIELDS)}
@@ -193,93 +225,101 @@ export function RatesEditor({
       {table("services", "Services and finishes", SERVICE_FIELDS)}
 
       <Card>
-        <h2 className="text-lg font-semibold">Shipping</h2>
-        <p className="mt-1 text-sm text-muted">Anything over a limit goes to a freight quote.</p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="text-left text-sm">
-            <thead>
-              <tr className="align-bottom">
-                {["Name", "Carrier", ...SHIPPING.map(({ label }) => label)].map((label) => (
-                  <th key={label} scope="col" className="pr-2 pb-2 font-medium">
-                    {label}
-                  </th>
-                ))}
-                <td />
-              </tr>
-            </thead>
-            <tbody>
-              {draft.shipping.map((method, index) => (
-                <tr key={index}>
-                  {[{ name: "name" }, { name: "carrier" }, ...SHIPPING].map((column) => {
-                    const name = column.name as keyof typeof method;
-                    return (
-                      <td key={name} className="pr-2 pb-2">
-                        <CellInput
-                          aria-label={`Shipping ${index + 1}: ${name}`}
-                          className={name === "name" || name === "carrier" ? "w-28" : "w-17"}
-                          inputMode={name === "name" || name === "carrier" ? "text" : "decimal"}
-                          value={method[name]}
-                          error={errors[`shipping.${index}.${name}`]}
-                          onChange={(event) =>
-                            setItem("shipping", index, { [name]: event.target.value })
-                          }
-                        />
-                      </td>
-                    );
-                  })}
-                  <td className="pb-2">
-                    <RemoveButton
-                      label={`Remove shipping ${index + 1}`}
-                      onClick={() => removeItem("shipping", index)}
-                    />
-                  </td>
+        <CardHeader>
+          <CardTitle>Shipping</CardTitle>
+          <CardDescription>Anything over a limit goes to a freight quote.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div>
+            <Table className="w-auto">
+              <TableHeader>
+                <tr className="align-bottom">
+                  {["Name", "Carrier", ...SHIPPING.map(({ label }) => label)].map((label) => (
+                    <TableHead key={label}>{label}</TableHead>
+                  ))}
+                  <TableCell />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Button
-          variant="secondary"
-          className="mt-4"
-          onClick={() => set({ shipping: [...draft.shipping, EMPTY_SHIPPING] })}
-        >
-          Add shipping method
-        </Button>
+              </TableHeader>
+              <TableBody>
+                {draft.shipping.map((method, index) => (
+                  <TableRow key={index} className="border-0">
+                    {[{ name: "name" }, { name: "carrier" }, ...SHIPPING].map((column) => {
+                      const name = column.name as keyof typeof method;
+                      return (
+                        <TableCell key={name}>
+                          <CellInput
+                            aria-label={`Shipping ${index + 1}: ${name}`}
+                            className={name === "name" || name === "carrier" ? "w-28" : "w-17"}
+                            inputMode={name === "name" || name === "carrier" ? "text" : "decimal"}
+                            value={method[name]}
+                            error={errors[`shipping.${index}.${name}`]}
+                            onChange={(event) =>
+                              setItem("shipping", index, { [name]: event.target.value })
+                            }
+                          />
+                        </TableCell>
+                      );
+                    })}
+                    <TableCell>
+                      <RemoveButton
+                        label={`Remove shipping ${index + 1}`}
+                        onClick={() => removeItem("shipping", index)}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() => set({ shipping: [...draft.shipping, EMPTY_SHIPPING] })}
+          >
+            Add shipping method
+          </Button>
+        </CardContent>
       </Card>
 
-      <Card className="space-y-5">
-        <Field
-          label="What changed?"
-          hint="For your own history, such as “New steel prices from MachineTop”"
-          maxLength={200}
-          value={draft.note}
-          onChange={(event) => set({ note: event.target.value })}
-        />
-        <Checkbox
-          label="Some of these are still placeholder numbers. The live site shows no instant prices until you clear this."
-          checked={draft.placeholder}
-          onChange={(event) => set({ placeholder: event.target.checked })}
-        />
-        {failure && <ErrorText>{failure}</ErrorText>}
-        {Object.keys(errors).length > 0 && (
-          <div role="alert" className="text-sm text-danger">
-            <p className="font-medium">Nothing was saved. Fix these first:</p>
-            <ul className="mt-1 list-disc pl-5">
-              {Object.entries(errors).map(([path, message]) => (
-                <li key={path}>
-                  {describe(path)}
-                  {message}
-                </li>
-              ))}
-            </ul>
+      <Card>
+        <CardContent className="space-y-5">
+          <TextField
+            label="What changed?"
+            hint="For your own history, such as “New steel prices from MachineTop”"
+            maxLength={200}
+            value={draft.note}
+            onChange={(event) => set({ note: event.target.value })}
+          />
+          <CheckboxField
+            label="Some of these are still placeholder numbers. The live site shows no instant prices until you clear this."
+            checked={draft.placeholder}
+            onCheckedChange={(checked) => set({ placeholder: checked === true })}
+          />
+          {failure && <ErrorText>{failure}</ErrorText>}
+          {Object.keys(errors).length > 0 && (
+            <Alert variant="destructive">
+              <AlertTitle>Nothing was saved. Fix these first:</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc pl-5">
+                  {Object.entries(errors).map(([path, message]) => (
+                    <li key={path}>
+                      {describe(path)}
+                      {message}
+                    </li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="flex flex-wrap items-center gap-4">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save and use these rates"}
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Prices customers already have don’t change.
+            </p>
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : "Save and use these rates"}
-          </Button>
-          <p className="text-sm text-muted">Prices customers already have don’t change.</p>
-        </div>
+        </CardContent>
       </Card>
     </form>
   );
@@ -287,14 +327,15 @@ export function RatesEditor({
 
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="sm"
       aria-label={label}
       onClick={onClick}
-      className="h-9 px-2 text-sm text-muted underline hover:text-danger"
+      className="text-muted-foreground hover:text-destructive"
     >
       Remove
-    </button>
+    </Button>
   );
 }
 
@@ -319,82 +360,86 @@ function RateTables({
   const groups = Map.groupBy(rows, (row) => row.group);
   return (
     <Card>
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {rows.length === 0 && <p className="mt-2 text-sm text-muted">Nothing to price yet.</p>}
-      {[...groups].map(([group, groupRows]) => (
-        <div key={group} className="mt-4 overflow-x-auto">
-          <table className="text-left text-sm">
-            {group !== title && <caption className="pb-2 text-left font-semibold">{group}</caption>}
-            <thead>
-              <tr className="align-bottom">
-                <th scope="col" className="sticky left-0 z-10 bg-surface pr-4 pb-2 font-medium">
-                  Offered
-                </th>
-                {Object.entries(fields).map(([name, { label, unit }]) => (
-                  <th key={name} scope="col" className="pr-2 pb-2 font-medium">
-                    {label}
-                    <span className="block font-normal whitespace-nowrap text-muted">{unit}</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {groupRows.map((row, index) => {
-                const value = values[row.id];
-                const above = index > 0 ? values[groupRows[index - 1].id] : undefined;
-                const blank = value.offered && Object.values(value.values).every((text) => !text);
-                return (
-                  <tr key={row.id}>
-                    <th
-                      scope="row"
-                      className="sticky left-0 z-10 bg-surface pr-4 pb-2 font-normal whitespace-nowrap"
-                    >
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-accent"
-                          checked={value.offered}
-                          onChange={(event) =>
-                            onChange(row.id, { ...value, offered: event.target.checked })
-                          }
-                        />
-                        {row.label}
-                      </label>
-                    </th>
-                    {Object.entries(fields).map(([name, { label }]) => (
-                      <td key={name} className="pr-2 pb-2">
-                        <CellInput
-                          aria-label={`${group}, ${row.label}: ${label}`}
-                          disabled={!value.offered}
-                          value={value.values[name]}
-                          error={errors[`${section}.${row.id}.values.${name}`]}
-                          onChange={(event) =>
-                            onChange(row.id, {
-                              ...value,
-                              values: { ...value.values, [name]: event.target.value },
-                            })
-                          }
-                        />
-                      </td>
-                    ))}
-                    {blank && above?.offered && (
-                      <td className="pb-2">
-                        <button
-                          type="button"
-                          onClick={() => onChange(row.id, { ...value, values: above.values })}
-                          className="h-9 px-2 text-sm whitespace-nowrap text-accent underline"
-                        >
-                          Copy the row above
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ))}
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nothing to price yet.</p>
+        )}
+        {[...groups].map(([group, groupRows]) => (
+          <div key={group} className="not-first:mt-4">
+            <Table className="w-auto">
+              {group !== title && <TableCaption>{group}</TableCaption>}
+              <TableHeader>
+                <tr className="align-bottom">
+                  <TableHead className="sticky left-0 z-10 bg-card pr-4">Offered</TableHead>
+                  {Object.entries(fields).map(([name, { label, unit }]) => (
+                    <TableHead key={name}>
+                      {label}
+                      <span className="block font-normal whitespace-nowrap text-muted-foreground">
+                        {unit}
+                      </span>
+                    </TableHead>
+                  ))}
+                </tr>
+              </TableHeader>
+              <TableBody>
+                {groupRows.map((row, index) => {
+                  const value = values[row.id];
+                  const above = index > 0 ? values[groupRows[index - 1].id] : undefined;
+                  const blank = value.offered && Object.values(value.values).every((text) => !text);
+                  return (
+                    <TableRow key={row.id} className="border-0">
+                      <TableHead
+                        scope="row"
+                        className="sticky left-0 z-10 bg-card pr-4 align-middle font-normal whitespace-nowrap"
+                      >
+                        <label className="flex items-center gap-2">
+                          <Checkbox
+                            checked={value.offered}
+                            onCheckedChange={(checked) =>
+                              onChange(row.id, { ...value, offered: checked === true })
+                            }
+                          />
+                          {row.label}
+                        </label>
+                      </TableHead>
+                      {Object.entries(fields).map(([name, { label }]) => (
+                        <TableCell key={name}>
+                          <CellInput
+                            aria-label={`${group}, ${row.label}: ${label}`}
+                            disabled={!value.offered}
+                            value={value.values[name]}
+                            error={errors[`${section}.${row.id}.values.${name}`]}
+                            onChange={(event) =>
+                              onChange(row.id, {
+                                ...value,
+                                values: { ...value.values, [name]: event.target.value },
+                              })
+                            }
+                          />
+                        </TableCell>
+                      ))}
+                      {blank && above?.offered && (
+                        <TableCell>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            onClick={() => onChange(row.id, { ...value, values: above.values })}
+                          >
+                            Copy the row above
+                          </Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        ))}
+      </CardContent>
     </Card>
   );
 }

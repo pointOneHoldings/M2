@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, ErrorText, Field } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { SelectField, TextField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
+import { NativeSelectOption } from "@/components/ui/native-select";
 import type { ActionResult } from "./action-result";
 import { CARRIERS } from "./status";
 
@@ -33,22 +36,16 @@ export function ShipmentForm({
         });
       }}
     >
-      <label className="block text-sm font-medium">
-        Carrier
-        <select
-          name="carrier"
-          className="mt-1.5 block h-11 w-full rounded-md border border-line bg-surface px-3 text-base font-normal"
-        >
-          {CARRIERS.map((carrier) => (
-            <option key={carrier}>{carrier}</option>
-          ))}
-        </select>
-      </label>
-      <Field label="Tracking number" name="trackingNumber" required maxLength={60} />
+      <SelectField label="Carrier" name="carrier">
+        {CARRIERS.map((carrier) => (
+          <NativeSelectOption key={carrier}>{carrier}</NativeSelectOption>
+        ))}
+      </SelectField>
+      <TextField label="Tracking number" name="trackingNumber" required maxLength={60} />
       <Button
         type="submit"
         className="w-full"
-        variant={another ? "secondary" : "primary"}
+        variant={another ? "outline" : "default"}
         disabled={pending}
       >
         {another ? "Add another box" : "Mark as shipped"}

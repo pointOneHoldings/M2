@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Button, buttonClass, Card, ErrorText, Field } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { TextAreaField, TextField } from "@/components/form-fields";
+import { TextLink } from "@/components/text-link";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import type { PartConfiguration } from "@/contracts/configuration";
 import type { PartOptions } from "@/contracts/pricing";
 import type { QuoteRequestSummary } from "@/features/custom-quotes";
@@ -73,88 +78,88 @@ export function CustomQuoteForm({
   }
 
   return (
-    <Card className="space-y-5">
-      <div>
-        <h2
-          id={STEP_HEADING}
-          tabIndex={-1}
-          className="text-xl outline-none font-semibold tracking-tight"
-        >
-          Get a custom quote
-        </h2>
-        <p className="mt-1 text-sm text-muted">
-          We&apos;ll look at your part and email you a price.
-        </p>
-      </div>
-      {reasons.length > 0 && (
-        <ul className="space-y-1 rounded-md bg-background p-4 text-sm">
-          {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      )}
-      {request?.status === "answered" && (
-        <p className="text-sm">
-          We&apos;ve priced this part for you before.{" "}
-          <Link href={`/quotes/${request.id}`} className="text-accent underline">
-            See that quote
-          </Link>
-          , or ask for another below.
-        </p>
-      )}
-      {request?.status === "waiting" ? (
-        <div className="space-y-4">
-          <p>You&apos;ve already asked us about this part.</p>
-          <Link href={`/quotes/${request.id}`} className={buttonClass()}>
-            See your request
-          </Link>
+    <Card>
+      <CardContent className="space-y-5">
+        <div>
+          <h2
+            id={STEP_HEADING}
+            tabIndex={-1}
+            className="text-xl outline-none font-semibold tracking-tight"
+          >
+            Get a custom quote
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            We&apos;ll look at your part and email you a price.
+          </p>
         </div>
-      ) : (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            // Not `action`: that would clear the form when something needs fixing.
-            event.preventDefault();
-            send(new FormData(event.currentTarget));
-          }}
-        >
-          <Field
-            label="Name"
-            name="name"
-            autoComplete="name"
-            defaultValue={contact.name}
-            required
-            maxLength={100}
-          />
-          <Field
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            defaultValue={contact.email}
-            required
-            maxLength={200}
-          />
-          <Field
-            label="Quantity"
-            name="quantity"
-            type="number"
-            min={1}
-            max={100000}
-            defaultValue={quantity}
-            required
-          />
-          {canPickMaterial && (
-            <div>
-              <StockSelect options={options} stockId={stockId} onChange={setStockId} />
-              {extras && (
-                <p className="mt-1.5 text-sm text-muted">Sent with your request: {extras}.</p>
-              )}
-            </div>
-          )}
-          <label className="block text-sm font-medium">
-            What should we know?
-            <textarea
+        {reasons.length > 0 && (
+          <Alert variant="muted" role="note">
+            <ul className="space-y-1">
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        {request?.status === "answered" && (
+          <p className="text-sm">
+            We&apos;ve priced this part for you before.{" "}
+            <TextLink href={`/quotes/${request.id}`}>See that quote</TextLink>, or ask for another
+            below.
+          </p>
+        )}
+        {request?.status === "waiting" ? (
+          <div className="space-y-4">
+            <p>You&apos;ve already asked us about this part.</p>
+            <Button render={<Link href={`/quotes/${request.id}`} />}>See your request</Button>
+          </div>
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              // Not `action`: that would clear the form when something needs fixing.
+              event.preventDefault();
+              send(new FormData(event.currentTarget));
+            }}
+          >
+            <TextField
+              label="Name"
+              name="name"
+              autoComplete="name"
+              defaultValue={contact.name}
+              required
+              maxLength={100}
+            />
+            <TextField
+              label="Email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              defaultValue={contact.email}
+              required
+              maxLength={200}
+            />
+            <TextField
+              label="Quantity"
+              name="quantity"
+              type="number"
+              min={1}
+              max={100000}
+              defaultValue={String(quantity)}
+              required
+            />
+            {canPickMaterial && (
+              <div>
+                <StockSelect options={options} stockId={stockId} onChange={setStockId} />
+                {extras && (
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    Sent with your request: {extras}.
+                  </p>
+                )}
+              </div>
+            )}
+            <TextAreaField
+              label="What should we know?"
               name="message"
               rows={4}
               maxLength={2000}
@@ -163,20 +168,19 @@ export function CustomQuoteForm({
                   ? "Finish, deadline, or what the part is for"
                   : "Material, thickness, finish, deadline, or what the part is for"
               }
-              className="mt-1.5 block w-full rounded-md border border-line bg-surface p-3 text-base font-normal"
             />
-          </label>
-          {error && <ErrorText>{error}</ErrorText>}
-          <Button type="submit" disabled={pending}>
-            Send request
+            {error && <ErrorText>{error}</ErrorText>}
+            <Button type="submit" disabled={pending}>
+              Send request
+            </Button>
+          </form>
+        )}
+        {onBack && (
+          <Button variant="link" size="inline" onClick={onBack}>
+            Back to instant pricing
           </Button>
-        </form>
-      )}
-      {onBack && (
-        <button type="button" onClick={onBack} className="text-sm text-accent underline">
-          Back to instant pricing
-        </button>
-      )}
+        )}
+      </CardContent>
     </Card>
   );
 }

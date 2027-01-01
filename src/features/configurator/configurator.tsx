@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { Button } from "@/components/ui/button";
 import type { PartConfiguration } from "@/contracts/configuration";
 import { quantitySchema } from "@/contracts/configuration";
 import type { PartOptions } from "@/contracts/pricing";
@@ -21,7 +22,7 @@ import { CustomQuoteForm } from "./custom-quote-form";
 import { FinishStep, MaterialStep, MethodStep, ServicesStep } from "./option-steps";
 import { PartViewer } from "./part-viewer";
 import { PricePanel } from "./price-panel";
-import { STEP_HEADING, StepBar, type Step } from "./step-bar";
+import { STEP_HEADING, StepBar, type StepInfo } from "./step-bar";
 import { saveChoices } from "./actions";
 import { usePrice } from "./use-price";
 
@@ -30,7 +31,7 @@ const STEPS = [
   { id: "material", name: "Material" },
   { id: "services", name: "Services" },
   { id: "finish", name: "Finishing" },
-] as const satisfies Step[];
+] as const satisfies StepInfo[];
 
 const COLORS: Record<string, string> = {
   Steel: "#8b949c",

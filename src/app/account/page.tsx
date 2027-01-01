@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { buttonClass, Card } from "@/components/ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAccount } from "@/server/session";
 import { SignOutButton } from "./sign-out-button";
 
@@ -10,14 +11,16 @@ export default async function AccountPage() {
   const user = await requireAccount("/account");
   return (
     <Card className="max-w-xl">
-      <h1 className="text-2xl font-semibold tracking-tight">{user.name}</h1>
-      <p className="mt-1 mb-6 text-muted">{user.email}</p>
-      <div className="flex gap-3">
-        <Link href="/orders" className={buttonClass()}>
-          Orders
-        </Link>
-        <SignOutButton />
-      </div>
+      <CardHeader>
+        <CardTitle render={<h1 />}>{user.name}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="mb-6 text-muted-foreground">{user.email}</p>
+        <div className="flex gap-3">
+          <Button render={<Link href="/orders" />}>Orders</Button>
+          <SignOutButton />
+        </div>
+      </CardContent>
     </Card>
   );
 }

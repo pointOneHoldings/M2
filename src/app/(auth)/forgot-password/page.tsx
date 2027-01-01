@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Button, ErrorText, Field } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { TextField } from "@/components/form-fields";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 export default function ForgotPasswordPage() {
@@ -21,7 +23,7 @@ export default function ForgotPasswordPage() {
     return (
       <div role="status">
         <h1 className="text-2xl font-semibold tracking-tight">Check your email</h1>
-        <p className="mt-3 text-muted">
+        <p className="mt-3 text-muted-foreground">
           If that address has an account, we sent it a link to choose a new password.
         </p>
       </div>
@@ -30,7 +32,7 @@ export default function ForgotPasswordPage() {
   return (
     <form onSubmit={submit} className="space-y-5">
       <h1 className="text-2xl font-semibold tracking-tight">Reset your password</h1>
-      <Field label="Email" name="email" type="email" autoComplete="email" required />
+      <TextField label="Email" name="email" type="email" autoComplete="email" required />
       {state === "failed" && <ErrorText>That didn&apos;t work. Please try again.</ErrorText>}
       <Button type="submit" disabled={state === "pending"} className="w-full">
         Send reset link

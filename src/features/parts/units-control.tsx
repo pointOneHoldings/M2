@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/error-text";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { LengthUnit } from "@/contracts/cad";
 import { messageOf, requestAnalysis } from "./client";
 import type { PartView, ReadyPart } from "./part";
@@ -21,7 +22,6 @@ export function UnitsControl({
   const { units } = part.analysis;
 
   async function change(unit: LengthUnit) {
-    if (unit === units.used) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -37,23 +37,18 @@ export function UnitsControl({
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        <span aria-hidden className="text-muted">
+        <span aria-hidden className="text-muted-foreground">
           Drawn in
         </span>
-        <div role="group" aria-label="Units the file was drawn in" className="flex">
-          {(["in", "mm"] as const).map((unit) => (
-            <button
-              key={unit}
-              type="button"
-              aria-pressed={units.used === unit}
-              disabled={busy}
-              onClick={() => change(unit)}
-              className="border border-line bg-surface px-3 py-1 first:rounded-l-md last:-ml-px last:rounded-r-md disabled:opacity-60 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white"
-            >
-              {unit === "in" ? "inch" : "mm"}
-            </button>
-          ))}
-        </div>
+        <ToggleGroup
+          aria-label="Units the file was drawn in"
+          value={units.used === "in" || units.used === "mm" ? units.used : null}
+          onValueChange={change}
+          disabled={busy}
+        >
+          <ToggleGroupItem value="in">inch</ToggleGroupItem>
+          <ToggleGroupItem value="mm">mm</ToggleGroupItem>
+        </ToggleGroup>
         {busy ? (
           <span role="status">Measuring again…</span>
         ) : units.source === "assumed" ? (
