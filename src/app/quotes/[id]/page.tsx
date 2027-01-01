@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { TextLink } from "@/components/text-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AddQuoteButton } from "@/features/cart/add-quote-button";
 import { day, money } from "@/features/admin/numbers";
@@ -25,12 +25,9 @@ export default async function MyQuotePage({ params }: PageProps<"/quotes/[id]">)
         <CardContent>
           <p>
             Open the link in the browser you sent the request from. If you sent it from an account,{" "}
-            <Link
-              href={`/sign-in?next=${encodeURIComponent(`/quotes/${id}`)}`}
-              className="text-primary underline underline-offset-4"
-            >
+            <TextLink href={`/sign-in?next=${encodeURIComponent(`/quotes/${id}`)}`}>
               sign in to that account
-            </Link>
+            </TextLink>
             .
           </p>
         </CardContent>

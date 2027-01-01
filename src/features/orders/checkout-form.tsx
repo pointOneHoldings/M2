@@ -6,8 +6,10 @@ import { ErrorText } from "@/components/error-text";
 import { SelectField, TextField } from "@/components/form-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Step, Steps } from "@/components/ui/steps";
 import type { ShippingOption } from "@/features/cart";
 import { formatCents, formatDate } from "@/lib/format";
 import { checkOut } from "./actions";
@@ -99,17 +101,13 @@ export function CheckoutForm({
   return (
     <Card>
       <CardContent>
-        <ol className="mb-6 flex gap-2 text-sm" aria-label="Checkout steps">
+        <Steps className="mb-6" aria-label="Checkout steps">
           {STEPS.map((name, index) => (
-            <li
-              key={name}
-              aria-current={index === step ? "step" : undefined}
-              className={`flex-1 border-t-2 pt-2 ${index <= step ? "border-primary font-medium" : "text-muted-foreground"}`}
-            >
+            <Step key={name} reached={index <= step} current={index === step}>
               {name}
-            </li>
+            </Step>
           ))}
-        </ol>
+        </Steps>
 
         {step === 0 ? (
           <form onSubmit={saveAddress} className="space-y-4">
@@ -240,9 +238,9 @@ export function CheckoutForm({
                 onValueChange={(id) => id && setRateId(id)}
               >
                 {shipping.map((option) => (
-                  <label
+                  <ChoiceCard
                     key={option.rateId}
-                    className="flex cursor-pointer items-center gap-3 rounded-md border p-3 text-sm has-data-checked:border-primary"
+                    className="flex cursor-pointer items-center gap-3 p-3 text-sm"
                   >
                     <RadioGroupItem value={option.rateId} autoFocus={option === chosen} />
                     <span className="flex-1">
@@ -253,7 +251,7 @@ export function CheckoutForm({
                       </span>
                     </span>
                     <span className="tabular-nums">{formatCents(option.priceCents)}</span>
-                  </label>
+                  </ChoiceCard>
                 ))}
               </RadioGroup>
             </div>

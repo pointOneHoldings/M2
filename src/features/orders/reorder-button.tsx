@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
+import { TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import { reorder, type ReorderResult } from "./actions";
@@ -23,9 +23,7 @@ export function ReorderButton({ orderId }: { orderId: string }) {
           {result.added > 0 && (
             <p>
               Added {plural(result.added, "part")} at today&apos;s prices.{" "}
-              <Link href="/cart" className="text-primary underline underline-offset-4">
-                Go to cart
-              </Link>
+              <TextLink href="/cart">Go to cart</TextLink>
             </p>
           )}
           {result.skipped.map(({ partName, reason }, index) => (

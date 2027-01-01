@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
+import { TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,10 +35,7 @@ export default async function PartsPage({ searchParams }: PageProps<"/parts">) {
       {user?.isGuest && total > 0 && (
         <p className="text-sm text-muted-foreground">
           These are saved in this browser only.{" "}
-          <Link href="/sign-up?next=/parts" className="text-primary underline underline-offset-4">
-            Create an account
-          </Link>{" "}
-          to keep them.
+          <TextLink href="/sign-up?next=/parts">Create an account</TextLink> to keep them.
         </p>
       )}
       {(total > 0 || q) && (
@@ -77,19 +75,11 @@ export default async function PartsPage({ searchParams }: PageProps<"/parts">) {
       )}
       {pages > 1 && (
         <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
-          {page > 1 && (
-            <Link href={pageLink(page - 1)} className="text-primary underline underline-offset-4">
-              Newer
-            </Link>
-          )}
+          {page > 1 && <TextLink href={pageLink(page - 1)}>Newer</TextLink>}
           <span className="text-muted-foreground">
             Page {page} of {pages}
           </span>
-          {page < pages && (
-            <Link href={pageLink(page + 1)} className="text-primary underline underline-offset-4">
-              Older
-            </Link>
-          )}
+          {page < pages && <TextLink href={pageLink(page + 1)}>Older</TextLink>}
         </nav>
       )}
     </div>

@@ -215,8 +215,8 @@ export function RatesEditor({
             hint="Separate them with commas. Quantities that start a discount are added for you."
             value={draft.breaks}
             onChange={(event) => set({ breaks: event.target.value })}
+            error={errors.breaks}
           />
-          {errors.breaks && <ErrorText>{errors.breaks}</ErrorText>}
         </CardContent>
       </Card>
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { TextAreaField } from "@/components/form-fields";
+import { TextAnchor } from "@/components/text-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PartAnalysis } from "@/contracts/cad";
@@ -125,12 +126,9 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
             <CardContent>
               <p className="text-sm">
                 {request.contactName},{" "}
-                <a
-                  href={`mailto:${request.contactEmail}`}
-                  className="text-primary underline underline-offset-4"
-                >
+                <TextAnchor href={`mailto:${request.contactEmail}`}>
                   {request.contactEmail}
-                </a>
+                </TextAnchor>
                 , {day(request.createdAt)}
               </p>
               <p className="mt-3 text-sm">
@@ -186,12 +184,9 @@ export default async function CustomQuotePage({ params }: PageProps<"/admin/quot
                 </ul>
               )}
               {fileUrl && (
-                <a
-                  href={fileUrl}
-                  className="mt-4 inline-block text-sm text-primary underline underline-offset-4"
-                >
+                <TextAnchor href={fileUrl} className="mt-4 inline-block text-sm">
                   Download {sourceFile!.name}
-                </a>
+                </TextAnchor>
               )}
             </CardContent>
           </Card>

@@ -4,17 +4,17 @@ A Next.js app with a Postgres database, private file storage, and a small Python
 
 ## Folders
 
-| Folder                 | What goes there                                                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/app`              | Pages and routes. Keep them thin.                                                                                           |
-| `src/features/<name>`  | A feature's components, actions and queries: `parts`, `configurator`, `pricing`, `custom-quotes`, `cart`, `orders`, `admin` |
-| `src/contracts`        | Types that cross a boundary: between features, into jsonb columns, or to the CAD reader                                     |
-| `src/db`               | Tables and starter data                                                                                                     |
-| `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                                   |
-| `src/components`       | Interface pieces used by more than one feature                                                                              |
-| `src/components/ui`    | shadcn/ui components on the Vercel UI SDK (`@ui-sdk/react`). Build new screens from these and `form-fields.tsx`             |
-| `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                                               |
-| `cad`                  | The Python CAD reader                                                                                                       |
+| Folder                 | What goes there                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/app`              | Pages and routes. Keep them thin.                                                                                                                                                          |
+| `src/features/<name>`  | A feature's components, actions and queries: `parts`, `configurator`, `pricing`, `custom-quotes`, `cart`, `orders`, `admin`                                                                |
+| `src/contracts`        | Types that cross a boundary: between features, into jsonb columns, or to the CAD reader                                                                                                    |
+| `src/db`               | Tables and starter data                                                                                                                                                                    |
+| `src/server`           | Sign-in, storage, email, the CAD reader client and settings. Server only.                                                                                                                  |
+| `src/components`       | Interface pieces used by more than one feature                                                                                                                                             |
+| `src/components/ui`    | shadcn/ui components on the Vercel UI SDK (`@ui-sdk/react`). Build new screens from these and `form-fields.tsx`. They have our own changes, so never overwrite one with the shadcn command |
+| `contracts/cad-reader` | The reader's JSON Schemas, rules and examples                                                                                                                                              |
+| `cad`                  | The Python CAD reader                                                                                                                                                                      |
 
 ## Building a feature
 

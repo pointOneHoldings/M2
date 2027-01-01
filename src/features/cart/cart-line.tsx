@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
 import { ErrorText } from "@/components/error-text";
+import { TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -89,13 +89,13 @@ export function CartLine({ line }: { line: CartLineView }) {
           </span>
           <span className="ml-auto flex gap-4">
             {!isCustom && (
-              <Link
+              <TextLink
                 href={`/parts/${line.partId}?quantity=${quantity}&item=${itemId}`}
-                className="-my-2 py-2 text-primary underline underline-offset-4"
+                className="-my-2 py-2"
                 aria-label={`Edit ${partName}`}
               >
                 Edit
-              </Link>
+              </TextLink>
             )}
             <Button
               variant="link"

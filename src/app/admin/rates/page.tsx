@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { TextLink } from "@/components/text-link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,10 +35,7 @@ export default async function RatesPage({ searchParams }: PageProps<"/admin/rate
         {older && (
           <Alert role="status">
             These are older rates: {older.note || "Untitled"}. Save to use them again, or{" "}
-            <Link href="/admin/rates" className="text-primary underline underline-offset-4">
-              go back to the rates in use
-            </Link>
-            .
+            <TextLink href="/admin/rates">go back to the rates in use</TextLink>.
           </Alert>
         )}
         {/* The key starts the editor afresh when the card changes, as after saving. */}
@@ -60,12 +57,7 @@ export default async function RatesPage({ searchParams }: PageProps<"/admin/rate
                   {card.id === active?.id ? (
                     <Badge variant="outline">In use</Badge>
                   ) : (
-                    <Link
-                      href={`/admin/rates?from=${card.id}`}
-                      className="text-primary underline underline-offset-4"
-                    >
-                      View or reuse
-                    </Link>
+                    <TextLink href={`/admin/rates?from=${card.id}`}>View or reuse</TextLink>
                   )}
                 </li>
               ))}

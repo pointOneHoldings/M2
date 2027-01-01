@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { TextLink } from "@/components/text-link";
 
 export const metadata: Metadata = { title: "Confirm your email" };
 
@@ -15,9 +15,7 @@ export default async function EmailConfirmedPage({ searchParams }: PageProps<"/e
         {error ? "Your account still does, and you can keep using it." : "You're all set."}
       </p>
       <p className="mt-5">
-        <Link href="/account" className="text-primary underline underline-offset-4">
-          Go to your account
-        </Link>
+        <TextLink href="/account">Go to your account</TextLink>
       </p>
     </>
   );

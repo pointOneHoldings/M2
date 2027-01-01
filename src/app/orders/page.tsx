@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { TextLink } from "@/components/text-link";
 import { OrdersTable } from "@/features/orders/orders-table";
 import { beforeParam, listOrders } from "@/features/orders/queries";
 import { getCurrentUser } from "@/server/session";
@@ -21,10 +21,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
         <OrdersTable page={page} basePath="/orders" />
       ) : (
         <p className="text-muted-foreground">
-          You haven&apos;t ordered anything yet.{" "}
-          <Link href="/" className="text-primary underline underline-offset-4">
-            Upload a part
-          </Link>
+          You haven&apos;t ordered anything yet. <TextLink href="/">Upload a part</TextLink>
         </p>
       )}
     </>

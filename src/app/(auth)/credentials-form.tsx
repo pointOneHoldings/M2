@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { ErrorText } from "@/components/error-text";
 import { TextField } from "@/components/form-fields";
+import { TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
@@ -81,17 +81,10 @@ export function CredentialsForm({
         {creating ? "Create account" : "Sign in"}
       </Button>
       <div className="flex justify-between text-sm">
-        <Link
-          href={`/${other}?next=${encodeURIComponent(next)}`}
-          className="text-primary underline underline-offset-4"
-        >
+        <TextLink href={`/${other}?next=${encodeURIComponent(next)}`}>
           {creating ? "I have an account" : "Create an account"}
-        </Link>
-        {!creating && (
-          <Link href="/forgot-password" className="text-primary underline underline-offset-4">
-            Forgot password?
-          </Link>
-        )}
+        </TextLink>
+        {!creating && <TextLink href="/forgot-password">Forgot password?</TextLink>}
       </div>
     </form>
   );

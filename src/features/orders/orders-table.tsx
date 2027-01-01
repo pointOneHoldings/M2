@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/text-link";
 import { Item, ItemGroup } from "@/components/ui/item";
 import Link from "next/link";
 import { formatCents, formatDate } from "@/lib/format";
@@ -39,12 +40,12 @@ export function OrdersTable({
         ))}
       </ItemGroup>
       {older && (
-        <Link
+        <TextLink
           href={{ pathname: basePath, query: { ...(status && { status }), before: older } }}
-          className="mt-4 inline-block text-sm text-primary underline underline-offset-4"
+          className="mt-4 inline-block text-sm"
         >
           Older orders
-        </Link>
+        </TextLink>
       )}
     </>
   );

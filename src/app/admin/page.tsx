@@ -1,6 +1,6 @@
+import { TextLink } from "@/components/text-link";
 import { plural } from "@/lib/format";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { listMaterials, listServices } from "@/features/admin/catalog/store";
 import { PageTitle } from "@/features/admin/fields";
@@ -42,55 +42,36 @@ export default async function AdminPage() {
             <ul className="space-y-1">
               {orders.toReview > 0 && (
                 <li>
-                  <Link
-                    href="/admin/orders?status=in_review"
-                    className="text-primary underline underline-offset-4"
-                  >
+                  <TextLink href="/admin/orders?status=in_review">
                     {orders.toReview} to check
-                  </Link>{" "}
+                  </TextLink>{" "}
                   before production
                 </li>
               )}
               {orders.toSend > 0 && (
                 <li>
-                  <Link
-                    href="/admin/orders?status=paid"
-                    className="text-primary underline underline-offset-4"
-                  >
-                    {orders.toSend} paid
-                  </Link>{" "}
-                  but not in production yet
+                  <TextLink href="/admin/orders?status=paid">{orders.toSend} paid</TextLink> but not
+                  in production yet
                 </li>
               )}
               {orders.late > 0 && (
                 <li>
-                  <Link
-                    href="/admin/orders?status=in_production"
-                    className="text-primary underline underline-offset-4"
-                  >
-                    {orders.late} late
-                  </Link>{" "}
+                  <TextLink href="/admin/orders?status=in_production">{orders.late} late</TextLink>{" "}
                   to ship, so ask the shop
                 </li>
               )}
               {orders.unsent.length > 0 && (
                 <li>
-                  <Link
-                    href={`/admin/orders/${orders.unsent[0]}`}
-                    className="text-primary underline underline-offset-4"
-                  >
+                  <TextLink href={`/admin/orders/${orders.unsent[0]}`}>
                     {plural(orders.unsent.length, "order")}
-                  </Link>{" "}
+                  </TextLink>{" "}
                   with an email that wasn’t sent
                 </li>
               )}
             </ul>
-            <Link
-              href="/admin/orders"
-              className="mt-4 inline-block text-sm text-primary underline underline-offset-4"
-            >
+            <TextLink href="/admin/orders" className="mt-4 inline-block text-sm">
               See all orders
-            </Link>
+            </TextLink>
           </CardContent>
         </Card>
         <Card>
@@ -103,12 +84,9 @@ export default async function AdminPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link
-              href="/admin/quotes"
-              className="text-sm text-primary underline underline-offset-4"
-            >
+            <TextLink href="/admin/quotes" className="text-sm">
               {waiting === 0 ? "See past quotes" : "Open the queue"}
-            </Link>
+            </TextLink>
           </CardContent>
         </Card>
         <Card>
@@ -138,12 +116,9 @@ export default async function AdminPage() {
                 customers can’t choose {unrated === 1 ? "it" : "them"}.
               </p>
             )}
-            <Link
-              href="/admin/rates"
-              className="mt-4 inline-block text-sm text-primary underline underline-offset-4"
-            >
+            <TextLink href="/admin/rates" className="mt-4 inline-block text-sm">
               Change rates
-            </Link>
+            </TextLink>
           </CardContent>
         </Card>
       </div>

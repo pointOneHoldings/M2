@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TextLink } from "@/components/text-link";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { ServiceForm } from "@/features/admin/catalog/service-form";
@@ -18,12 +18,9 @@ export default async function ServicePage({ params }: PageProps<"/admin/services
   return (
     <div className="max-w-3xl space-y-6">
       <PageTitle title={service.name}>
-        <Link
-          href="/admin/rates"
-          className="text-sm font-medium text-primary underline underline-offset-4"
-        >
+        <TextLink href="/admin/rates" className="text-sm font-medium">
           Set rates
-        </Link>
+        </TextLink>
       </PageTitle>
       {!service.hasRate && (
         <Alert role="status">

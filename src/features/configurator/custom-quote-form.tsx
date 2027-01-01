@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { ErrorText } from "@/components/error-text";
 import { TextAreaField, TextField } from "@/components/form-fields";
+import { TextLink } from "@/components/text-link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -103,13 +104,8 @@ export function CustomQuoteForm({
         {request?.status === "answered" && (
           <p className="text-sm">
             We&apos;ve priced this part for you before.{" "}
-            <Link
-              href={`/quotes/${request.id}`}
-              className="text-primary underline underline-offset-4"
-            >
-              See that quote
-            </Link>
-            , or ask for another below.
+            <TextLink href={`/quotes/${request.id}`}>See that quote</TextLink>, or ask for another
+            below.
           </p>
         )}
         {request?.status === "waiting" ? (

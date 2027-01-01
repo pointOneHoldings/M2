@@ -14,8 +14,6 @@ const toggleVariants = cva(
         joined:
           "border border-input bg-card px-3 py-1.5 font-medium not-first:-ml-px first:rounded-l-md last:rounded-r-md focus-visible:z-10 data-pressed:z-1 data-pressed:border-primary data-pressed:bg-primary data-pressed:text-primary-foreground",
         pill: "rounded-full border border-input bg-card px-4 py-1.5 font-medium data-pressed:border-foreground data-pressed:bg-foreground data-pressed:text-background",
-        outline:
-          "rounded-md border border-input bg-card px-3 py-1.5 data-pressed:border-primary data-pressed:ring-1 data-pressed:ring-primary",
       },
     },
     defaultVariants: { variant: "joined" },
@@ -24,7 +22,10 @@ const toggleVariants = cva(
 
 const VariantContext = createContext<VariantProps<typeof toggleVariants>["variant"]>("joined");
 
-/** One option is always on. Arrow keys move between them, and Enter or Space picks. */
+/**
+ * Switches what's shown, or starts work, such as measuring again. Arrow keys only move, and Enter
+ * or Space picks. For a choice that's part of the order, use `RadioGroup`.
+ */
 function ToggleGroup<T extends string>({
   className,
   variant = "joined",

@@ -22,7 +22,7 @@ import { CustomQuoteForm } from "./custom-quote-form";
 import { FinishStep, MaterialStep, MethodStep, ServicesStep } from "./option-steps";
 import { PartViewer } from "./part-viewer";
 import { PricePanel } from "./price-panel";
-import { STEP_HEADING, StepBar, type Step } from "./step-bar";
+import { STEP_HEADING, StepBar, type StepInfo } from "./step-bar";
 import { saveChoices } from "./actions";
 import { usePrice } from "./use-price";
 
@@ -31,7 +31,7 @@ const STEPS = [
   { id: "material", name: "Material" },
   { id: "services", name: "Services" },
   { id: "finish", name: "Finishing" },
-] as const satisfies Step[];
+] as const satisfies StepInfo[];
 
 const COLORS: Record<string, string> = {
   Steel: "#8b949c",

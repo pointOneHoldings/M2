@@ -2,6 +2,9 @@ import { Button as ButtonPrimitive, type ButtonProps } from "@ui-sdk/react/butto
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
+/** How a link looks inside text. `TextLink` shares it. */
+const linkStyle = "text-primary underline underline-offset-4 hover:no-underline";
+
 const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 data-pending:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
@@ -12,7 +15,7 @@ const buttonVariants = cva(
         outline: "border border-input bg-card hover:bg-accent hover:text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/70",
         ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline underline-offset-4 hover:no-underline",
+        link: linkStyle,
       },
       size: {
         default: "h-11 px-5",
@@ -38,4 +41,4 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+export { Button, buttonVariants, linkStyle };

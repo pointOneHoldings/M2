@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { TextLink } from "@/components/text-link";
 import { ResetForm } from "./reset-form";
 
 export const metadata: Metadata = { title: "Choose a new password", referrer: "no-referrer" };
@@ -11,9 +11,7 @@ export default async function ResetPasswordPage({ searchParams }: PageProps<"/re
     <>
       <h1 className="text-2xl font-semibold tracking-tight">This link has expired</h1>
       <p className="mt-3">
-        <Link href="/forgot-password" className="text-primary underline underline-offset-4">
-          Send a new link
-        </Link>
+        <TextLink href="/forgot-password">Send a new link</TextLink>
       </p>
     </>
   );

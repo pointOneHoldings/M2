@@ -1,4 +1,5 @@
 /** Pieces shown to both the customer and the admin. */
+import { TextAnchor } from "@/components/text-link";
 import { Card, CardContent } from "@/components/ui/card";
 import type { Address } from "@/contracts/address";
 import { PartPicture } from "@/features/cart";
@@ -85,14 +86,9 @@ export function Shipments({
           <li key={id}>
             {carrier}{" "}
             {url ? (
-              <a
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-primary underline underline-offset-4"
-              >
+              <TextAnchor href={url} target="_blank" rel="noreferrer">
                 {trackingNumber}
-              </a>
+              </TextAnchor>
             ) : (
               trackingNumber
             )}

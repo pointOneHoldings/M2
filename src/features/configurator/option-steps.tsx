@@ -4,6 +4,7 @@ import { SelectField } from "@/components/form-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ChoiceCard } from "@/components/ui/choice-card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupButton, RadioGroupItem } from "@/components/ui/radio-group";
@@ -11,7 +12,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useState, type ReactNode } from "react";
 import type { PartAnalysis } from "@/contracts/cad";
 import type { OptionMaterial, OptionService, PartOptions } from "@/contracts/pricing";
-import { cn } from "@/lib/utils";
 import { formatInches } from "@/features/parts/part";
 import {
   customerSetsBends,
@@ -43,10 +43,7 @@ function StepHeading({ title, children }: { title: string; children?: ReactNode 
   );
 }
 
-/** A radio or checkbox with its description, where the whole card is the label. */
-const optionCard =
-  "block w-full rounded-lg border bg-card p-4 text-left has-data-checked:border-primary has-data-checked:ring-1 has-data-checked:ring-primary";
-
+/** A radio with its description. */
 function RadioCard({
   value,
   disabled,
@@ -59,13 +56,13 @@ function RadioCard({
   children: ReactNode;
 }) {
   return (
-    <label className={cn(optionCard, disabled && "opacity-60")}>
+    <ChoiceCard disabled={disabled}>
       <span className="flex items-center gap-3 font-medium">
         <RadioGroupItem value={value} disabled={disabled} />
         {title}
       </span>
       <span className="mt-1 block pl-7 text-sm text-muted-foreground">{children}</span>
-    </label>
+    </ChoiceCard>
   );
 }
 
@@ -432,7 +429,7 @@ function ServiceList({
       {services.map((service) => {
         const selected = choices.services.find(({ serviceId }) => serviceId === service.id);
         return (
-          <div key={service.id} className={cn(optionCard, service.issue && "opacity-60")}>
+          <ChoiceCard key={service.id} render={<div />} disabled={service.issue !== null}>
             <label className="flex items-center gap-3 font-medium">
               <Checkbox
                 checked={selected !== undefined}
@@ -447,28 +444,27 @@ function ServiceList({
               {service.issue?.message ?? service.description}
             </p>
             {selected && service.options.length > 0 && (
-              <ToggleGroup
-                variant="outline"
-                className="mt-3 pl-7"
+              <RadioGroup
+                className="mt-3 flex flex-wrap gap-2 pl-7"
                 aria-label={`${service.name} options`}
                 value={selected.optionId}
-                onValueChange={(optionId) => select(service.id, optionId)}
+                onValueChange={(optionId) => optionId && select(service.id, optionId)}
               >
                 {service.options.map((option) => (
-                  <ToggleGroupItem key={option.id} value={option.id}>
+                  <RadioGroupButton key={option.id} value={option.id}>
                     {option.hex && (
                       <span
                         aria-hidden
-                        className="size-4 rounded-full border"
+                        className="size-4 shrink-0 rounded-full border"
                         style={{ backgroundColor: option.hex }}
                       />
                     )}
                     {option.name}
-                  </ToggleGroupItem>
+                  </RadioGroupButton>
                 ))}
-              </ToggleGroup>
+              </RadioGroup>
             )}
-          </div>
+          </ChoiceCard>
         );
       })}
     </div>

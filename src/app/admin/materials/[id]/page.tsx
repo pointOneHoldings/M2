@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TextLink } from "@/components/text-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MaterialForm } from "@/features/admin/catalog/material-form";
 import { AddSheetForm, AddTubeForm, StockRow } from "@/features/admin/catalog/stock-forms";
@@ -19,12 +19,9 @@ export default async function MaterialPage({ params }: PageProps<"/admin/materia
   return (
     <>
       <PageTitle title={`${material.name} ${material.grade}`}>
-        <Link
-          href="/admin/rates"
-          className="text-sm font-medium text-primary underline underline-offset-4"
-        >
+        <TextLink href="/admin/rates" className="text-sm font-medium">
           Set rates
-        </Link>
+        </TextLink>
       </PageTitle>
       <div className="max-w-3xl space-y-6">
         <Card>

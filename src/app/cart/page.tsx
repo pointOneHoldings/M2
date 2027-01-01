@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { TextAnchor, TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MAX_CART_LINES } from "@/features/cart/cart";
@@ -60,9 +61,9 @@ export default async function CartPage() {
       <section>
         <div className="flex items-baseline justify-between">
           <h1 className="text-2xl font-semibold tracking-tight">Cart</h1>
-          <Link href="/" className="text-sm text-primary underline underline-offset-4">
+          <TextLink href="/" className="text-sm">
             Add another part
-          </Link>
+          </TextLink>
         </div>
         <ul className="mt-4 divide-y border-y">
           {lines.map((line) => (
@@ -112,12 +113,9 @@ function Blocked({ cart }: { cart: Cart }) {
           {cart.blocker === "above_maximum" && (
             <>
               Write to{" "}
-              <a
-                href={`mailto:${env().SUPPORT_EMAIL}?subject=Large%20order`}
-                className="text-primary underline underline-offset-4"
-              >
+              <TextAnchor href={`mailto:${env().SUPPORT_EMAIL}?subject=Large%20order`}>
                 {env().SUPPORT_EMAIL}
-              </a>{" "}
+              </TextAnchor>{" "}
               and we&apos;ll arrange it with you, or split it into smaller orders.
             </>
           )}
@@ -127,12 +125,9 @@ function Blocked({ cart }: { cart: Cart }) {
           {cart.blocker === "needs_freight" && (
             <>
               It&apos;s too large or heavy for parcel carriers. Write to{" "}
-              <a
-                href={`mailto:${env().SUPPORT_EMAIL}?subject=Freight%20quote`}
-                className="text-primary underline underline-offset-4"
-              >
+              <TextAnchor href={`mailto:${env().SUPPORT_EMAIL}?subject=Freight%20quote`}>
                 {env().SUPPORT_EMAIL}
-              </a>{" "}
+              </TextAnchor>{" "}
               with your part names and ZIP code for a freight price, or order fewer parts at a time.
             </>
           )}

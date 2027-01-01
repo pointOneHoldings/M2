@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TextAnchor, TextLink } from "@/components/text-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminControls } from "@/features/orders/admin-controls";
 import { OrderItems, OrderSummaryCard, Shipments } from "@/features/orders/order-parts";
@@ -21,22 +21,16 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
   return (
     <div className="space-y-8">
       <header>
-        <Link href="/admin/orders" className="text-sm text-primary underline underline-offset-4">
+        <TextLink href="/admin/orders" className="text-sm">
           All orders
-        </Link>
+        </TextLink>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Order {order.number}</h1>
         <p className="mt-1 wrap-anywhere text-muted-foreground">
           {STATUS_LABELS[order.status]}
           {order.estimatedShipDate &&
             order.status !== "refunded" &&
             ` · due to ship ${formatDate(order.estimatedShipDate)}`}{" "}
-          ·{" "}
-          <a
-            href={`mailto:${order.contactEmail}`}
-            className="text-primary underline underline-offset-4"
-          >
-            {order.contactEmail}
-          </a>
+          · <TextAnchor href={`mailto:${order.contactEmail}`}>{order.contactEmail}</TextAnchor>
         </p>
       </header>
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -73,12 +67,9 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
                 <CardTitle>Shop job</CardTitle>
               </CardHeader>
               <CardContent>
-                <Link
-                  href={`/jobs/${order.jobToken}`}
-                  className="text-sm text-primary underline underline-offset-4"
-                >
+                <TextLink href={`/jobs/${order.jobToken}`} className="text-sm">
                   Open the job sheet
-                </Link>
+                </TextLink>
               </CardContent>
             </Card>
           )}

@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorText } from "@/components/error-text";
+import { TextLink } from "@/components/text-link";
 import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
@@ -173,11 +173,7 @@ export function Uploader() {
       )}
       {uploads.some((upload) => upload.state === "done") && (
         <p className="text-sm text-muted-foreground">
-          We keep these in{" "}
-          <Link href="/parts" className="text-primary underline underline-offset-4">
-            your parts
-          </Link>
-          .
+          We keep these in <TextLink href="/parts">your parts</TextLink>.
         </p>
       )}
     </div>

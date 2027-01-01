@@ -1,6 +1,7 @@
 /** What the shop opens from its email. No account, no prices and no store navigation needed. */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { TextAnchor } from "@/components/text-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -135,12 +136,9 @@ async function JobItem({
           <h2 className="font-semibold wrap-anywhere">
             {number}. {item.partName}
           </h2>
-          <a
-            href={fileUrl}
-            className="text-sm wrap-anywhere text-primary underline underline-offset-4"
-          >
+          <TextAnchor href={fileUrl} className="text-sm wrap-anywhere">
             Download {item.fileName}
-          </a>
+          </TextAnchor>
         </div>
         <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
           {facts.map(([name, value]) => (
